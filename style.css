@@ -210,55 +210,14 @@ body {
   flex-shrink: 0;
 }
 
-/* ===== Paste Area (Image) ===== */
-.paste-area {
+/* ===== Source Frame (embedded definitions page) ===== */
+.source-frame {
   flex: 1;
   min-height: 120px;
+  width: 100%;
   background: white;
-  border: 2px dashed #bdbdbd;
+  border: 2px solid #bdbdbd;
   border-radius: 12px;
-  padding: 20px;
-  overflow-y: auto;
-  outline: none;
-  transition: border-color 0.2s ease;
-  cursor: text;
-}
-
-.paste-area:hover {
-  border-color: #90a4ae;
-}
-
-.paste-area:focus {
-  border-color: #1565c0;
-  border-style: solid;
-}
-
-.paste-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  color: #aaa;
-  font-size: 16px;
-  gap: 8px;
-  pointer-events: none;
-}
-
-.paste-icon {
-  font-size: 48px;
-  opacity: 0.6;
-}
-
-.paste-hint {
-  font-size: 13px;
-  color: #ccc;
-}
-
-.paste-area img {
-  max-width: 100%;
-  height: auto;
-  border-radius: 8px;
 }
 
 /* ===== Extract Button ===== */
@@ -328,24 +287,20 @@ body {
 }
 
 /* ===== Scrollbar Styling ===== */
-.paste-area::-webkit-scrollbar,
 .extracted-text::-webkit-scrollbar {
   width: 8px;
 }
 
-.paste-area::-webkit-scrollbar-track,
 .extracted-text::-webkit-scrollbar-track {
   background: #f5f5f5;
   border-radius: 4px;
 }
 
-.paste-area::-webkit-scrollbar-thumb,
 .extracted-text::-webkit-scrollbar-thumb {
   background: #ccc;
   border-radius: 4px;
 }
 
-.paste-area::-webkit-scrollbar-thumb:hover,
 .extracted-text::-webkit-scrollbar-thumb:hover {
   background: #aaa;
 }

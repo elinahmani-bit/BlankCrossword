@@ -20,7 +20,7 @@ The window is split into two side-by-side panels:
 ┌──────────────────────────┬─────────────────────────┐
 │   Definitions (Right)    │   Crossword Grid (Left)  │
 │                          │                          │
-│   📋 Pasted screenshot   │      1  2  3 ... 12     │
+│   📰 Embedded newspaper  │      1  2  3 ... 12     │
 │                          │   א [ ][ ][ ]   [ ]     │
 │   [🔍 Extract Text]     │   ב [ ][ ][ ]   [ ]     │
 │                          │   ...                    │
@@ -30,7 +30,7 @@ The window is split into two side-by-side panels:
 └──────────────────────────┴─────────────────────────┘
 ```
 
-- **Definitions panel** (right, 700px) — paste a screenshot, extract text via OCR.
+- **Definitions panel** (right, 700px) — embedded newspaper page, extract text via OCR.
 - **Crossword grid** (left) — 12×12 interactive grid.
 
 ## Crossword Grid
@@ -66,16 +66,16 @@ The window is split into two side-by-side panels:
 
 ## Definitions Panel
 
-### Screenshot paste
+### Embedded source page
 
-- Click the paste area and press **Ctrl+V** to paste a screenshot of the puzzle definitions.
-- The image is displayed inline and can be scrolled if larger than the panel.
+- An `<iframe>` (`#source-frame`) shows the Israel Hayom digital edition, where the definitions are published.
+- Navigate/zoom inside it until the definitions are visible.
 
 ### OCR text extraction
 
 - Powered by **Tesseract.js** (runs entirely in the browser, no server required).
-- After pasting an image, the **"🔍 חלץ טקסט"** button becomes active.
-- Clicking it extracts Hebrew text from the image (~5–15 seconds).
+- Clicking **"🔍 חלץ טקסט"** captures the current tab (Screen Capture API), crops it to the source frame, and extracts Hebrew text (~5–15 seconds).
+- The frame is cross-origin, so its pixels can't be read directly — tab capture is the only way. The browser asks for permission on first use; the stream is kept open so later extractions don't re-prompt.
 - The extracted text appears in an **editable area** below, allowing manual correction of OCR errors.
 - Requires internet on first use to download Hebrew language data (~2MB, cached afterward).
 

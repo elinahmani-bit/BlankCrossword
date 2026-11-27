@@ -12,14 +12,8 @@
     <!-- Definitions panel (right side in RTL — first child) -->
     <div class="definitions-panel">
       <h2 class="panel-title">הגדרות</h2>
-      <div id="paste-area" class="paste-area" contenteditable="true">
-        <div class="paste-placeholder">
-          <span class="paste-icon">📋</span>
-          <span>הדביקו כאן צילום מסך של ההגדרות</span>
-          <span class="paste-hint">(Ctrl+V)</span>
-        </div>
-      </div>
-      <button id="extract-btn" class="extract-btn" disabled>🔍 חלץ טקסט</button>
+      <iframe id="source-frame" class="source-frame" src="https://digital-edition.israelhayom.co.il/israel-hayom"></iframe>
+      <button id="extract-btn" class="extract-btn">🔍 חלץ טקסט</button>
       <div id="extracted-text" class="extracted-text" contenteditable="true"></div>
     </div>
 

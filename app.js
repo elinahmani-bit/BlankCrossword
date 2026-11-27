@@ -12,7 +12,6 @@ const grid = []; // 2D array of cell DOM elements
 // ===== Initialization =====
 document.addEventListener('DOMContentLoaded', () => {
   createGrid();
-  setupPasteArea();
   setupOCR();
   setupSaveLoad();
   focusCell(0, 0);
@@ -228,38 +227,58 @@ function updateModeIndicator() {
   }
 }
 
-// ===== Definitions Paste Area =====
-function setupPasteArea() {
-  const pasteArea = document.getElementById('paste-area');
-  const extractBtn = document.getElementById('extract-btn');
+// ===== Source Frame Capture =====
+// The embedded page is cross-origin, so its pixels can't be read directly.
+// Instead we capture the current tab (Screen Capture API) and crop the
+// frame's region. The stream is kept open so later extractions don't re-prompt.
+let captureStream = null;
 
-  pasteArea.addEventListener('paste', (e) => {
-    const items = e.clipboardData?.items;
-    if (!items) return;
-
-    for (const item of items) {
-      if (item.type.startsWith('image/')) {
-        e.preventDefault();
-        const blob = item.getAsFile();
-        const reader = new FileReader();
-        reader.onload = (event) => {
-          pasteArea.innerHTML = '';
-          const img = document.createElement('img');
-          img.src = event.target.result;
-          pasteArea.appendChild(img);
-          // Enable the extract button
-          extractBtn.disabled = false;
-        };
-        reader.readAsDataURL(blob);
-        return;
-      }
-    }
+async function getCaptureStream() {
+  if (captureStream && captureStream.getVideoTracks().some(t => t.readyState === 'live')) {
+    return captureStream;
+  }
+  captureStream = await navigator.mediaDevices.getDisplayMedia({
+    video: { displaySurface: 'browser' },
+    audio: false,
+    preferCurrentTab: true,
+    selfBrowserSurface: 'include',
   });
-
-  // Prevent paste area from capturing crossword keyboard shortcuts
-  pasteArea.addEventListener('keydown', (e) => {
-    e.stopPropagation();
+  captureStream.getVideoTracks()[0].addEventListener('ended', () => {
+    captureStream = null;
   });
+  return captureStream;
+}
+
+async function captureSourceFrame() {
+  const frame = document.getElementById('source-frame');
+  const stream = await getCaptureStream();
+
+  const video = document.createElement('video');
+  video.muted = true;
+  video.srcObject = stream;
+  await video.play();
+  // Wait for a fresh frame so the capture reflects the current view
+  await new Promise(resolve =>
+    video.requestVideoFrameCallback ? video.requestVideoFrameCallback(resolve) : setTimeout(resolve, 100)
+  );
+
+  // Captured frame covers the tab viewport; map CSS pixels to video pixels
+  const scaleX = video.videoWidth / window.innerWidth;
+  const scaleY = video.videoHeight / window.innerHeight;
+  const rect = frame.getBoundingClientRect();
+  const x = (rect.left + frame.clientLeft) * scaleX;
+  const y = (rect.top + frame.clientTop) * scaleY;
+  const w = frame.clientWidth * scaleX;
+  const h = frame.clientHeight * scaleY;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(w);
+  canvas.height = Math.round(h);
+  canvas.getContext('2d').drawImage(video, x, y, w, h, 0, 0, canvas.width, canvas.height);
+
+  video.pause();
+  video.srcObject = null;
+  return canvas;
 }
 
 // ===== OCR with Tesseract.js =====
@@ -268,17 +287,13 @@ function setupOCR() {
   const extractedText = document.getElementById('extracted-text');
 
   extractBtn.addEventListener('click', async () => {
-    const pasteArea = document.getElementById('paste-area');
-    const img = pasteArea.querySelector('img');
-
-    if (!img) return;
-
     // Show loading state
     extractBtn.disabled = true;
     extractBtn.classList.add('loading');
 
     try {
-      const result = await Tesseract.recognize(img.src, 'heb', {
+      const canvas = await captureSourceFrame();
+      const result = await Tesseract.recognize(canvas, 'heb', {
         logger: (info) => {
           if (info.status === 'recognizing text') {
             const pct = Math.round(info.progress * 100);
@@ -292,7 +307,9 @@ function setupOCR() {
       extractedText.classList.add('visible');
     } catch (err) {
       console.error('OCR error:', err);
-      extractedText.textContent = 'שגיאה בחילוץ טקסט. נסו שנית.';
+      extractedText.textContent = err.name === 'NotAllowedError'
+        ? 'נדרשת הרשאה ללכידת המסך כדי לחלץ טקסט.'
+        : 'שגיאה בחילוץ טקסט. נסו שנית.';
       extractedText.classList.add('visible');
     } finally {
       // Reset button
