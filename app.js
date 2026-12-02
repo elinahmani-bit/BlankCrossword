@@ -325,65 +325,337 @@ function setupOCR() {
 }
 
 // ===== Save / Load =====
+// Puzzles are saved as JSON files in a folder the user picks once (e.g. an
+// Insync-synced folder). The folder handle is kept in IndexedDB so it is
+// remembered across sessions. Browsers without the File System Access API
+// fall back to plain download / file upload.
+const FS_SUPPORTED = 'showDirectoryPicker' in window;
+const LAST_NAME_KEY = 'crossword.lastFileName';
+let dirHandle = null;
+
 function setupSaveLoad() {
   const saveBtn = document.getElementById('save-btn');
   const loadBtn = document.getElementById('load-btn');
+  const folderBtn = document.getElementById('folder-btn');
   const loadInput = document.getElementById('load-input');
 
-  saveBtn.addEventListener('click', saveToFile);
-  loadBtn.addEventListener('click', () => loadInput.click());
-  loadInput.addEventListener('change', (e) => {
+  saveBtn.addEventListener('click', openSaveDialog);
+  loadBtn.addEventListener('click', openLoadDialog);
+  loadInput.addEventListener('change', async (e) => {
     const file = e.target.files[0];
-    if (file) loadFromFile(file);
     loadInput.value = ''; // reset so the same file can be loaded again
+    if (file) await loadFromFile(file);
+  });
+
+  if (FS_SUPPORTED) {
+    folderBtn.addEventListener('click', async () => {
+      try {
+        await pickFolder();
+      } catch (err) {
+        if (err.name !== 'AbortError') reportError('שגיאה בבחירת תיקייה', err);
+      }
+    });
+    restoreFolder();
+  } else {
+    folderBtn.hidden = true;
+  }
+
+  setupSaveDialog();
+  setupLoadDialog();
+}
+
+// ----- Folder handle persistence (IndexedDB) -----
+function idb(mode, fn) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open('blank-crossword', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('handles');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('handles', mode);
+      const req = fn(tx.objectStore('handles'));
+      tx.oncomplete = () => { db.close(); resolve(req.result); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
   });
 }
 
-function saveToFile() {
+async function restoreFolder() {
+  try {
+    dirHandle = (await idb('readonly', s => s.get('dir'))) || null;
+  } catch (err) {
+    console.warn('Could not read saved folder:', err);
+  }
+  updateFolderStatus();
+}
+
+async function pickFolder() {
+  const handle = await window.showDirectoryPicker({
+    id: 'crosswords',
+    mode: 'readwrite',
+    startIn: dirHandle || 'documents',
+  });
+  dirHandle = handle;
+  try {
+    await idb('readwrite', s => s.put(handle, 'dir'));
+  } catch (err) {
+    console.warn('Could not remember folder:', err);
+  }
+  updateFolderStatus();
+  return handle;
+}
+
+// Returns a folder handle with read/write permission, asking the user if needed.
+// Must be called from a user gesture (permission prompts require one).
+async function getFolder() {
+  if (dirHandle) {
+    const opts = { mode: 'readwrite' };
+    if ((await dirHandle.queryPermission(opts)) === 'granted') return dirHandle;
+    if ((await dirHandle.requestPermission(opts)) === 'granted') return dirHandle;
+  }
+  return pickFolder();
+}
+
+function updateFolderStatus() {
+  setStatus(dirHandle ? `📁 ${dirHandle.name}` : 'לא נבחרה תיקייה');
+}
+
+function setStatus(text, isError = false) {
+  const el = document.getElementById('file-status');
+  el.textContent = text;
+  el.classList.toggle('error', isError);
+}
+
+function reportError(message, err) {
+  console.error(message, err);
+  setStatus(`⚠️ ${message}`, true);
+}
+
+// ----- File names -----
+function getLastName() {
+  try { return localStorage.getItem(LAST_NAME_KEY); } catch { return null; }
+}
+
+function setLastName(name) {
+  try { localStorage.setItem(LAST_NAME_KEY, name); } catch { /* ignore */ }
+}
+
+function todayName() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`;
+}
+
+function normalizeName(raw) {
+  let name = raw.trim().replace(/[\\/:*?"<>|]/g, '-');
+  if (!name) return '';
+  if (!name.toLowerCase().endsWith('.json')) name += '.json';
+  return name;
+}
+
+// ----- Save dialog -----
+function setupSaveDialog() {
+  const dialog = document.getElementById('save-dialog');
+  const form = document.getElementById('save-form');
+  const input = document.getElementById('save-name');
+  const warning = document.getElementById('save-warning');
+  const confirmBtn = document.getElementById('save-confirm');
+
+  document.getElementById('save-cancel').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', refocusGrid);
+
+  // Editing the name cancels a pending overwrite confirmation
+  input.addEventListener('input', () => {
+    warning.hidden = true;
+    confirmBtn.textContent = 'שמור';
+    delete form.dataset.confirmed;
+  });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = normalizeName(input.value);
+    if (!name) return;
+
+    try {
+      if (FS_SUPPORTED) {
+        const folder = await getFolder();
+        if (form.dataset.confirmed !== name && await fileExists(folder, name)) {
+          warning.textContent = `הקובץ "${name}" כבר קיים. ללחוץ שוב כדי להחליף אותו.`;
+          warning.hidden = false;
+          confirmBtn.textContent = 'החלף';
+          form.dataset.confirmed = name;
+          return;
+        }
+        await writeFile(folder, name, serializeState());
+        setStatus(`✅ נשמר: ${folder.name}/${name}`);
+      } else {
+        downloadFile(name, serializeState());
+        setStatus(`✅ הורד: ${name}`);
+      }
+      setLastName(name);
+      dialog.close();
+    } catch (err) {
+      if (err.name === 'AbortError') return; // user cancelled the folder picker
+      dialog.close();
+      reportError('שגיאה בשמירת הקובץ', err);
+    }
+  });
+}
+
+function openSaveDialog() {
+  const dialog = document.getElementById('save-dialog');
+  const input = document.getElementById('save-name');
+  const form = document.getElementById('save-form');
+
+  document.getElementById('save-folder').textContent = FS_SUPPORTED
+    ? (dirHandle ? `תיקייה: ${dirHandle.name}` : 'תתבקשו לבחור תיקייה')
+    : 'הקובץ יורד לתיקיית ההורדות';
+  document.getElementById('save-warning').hidden = true;
+  document.getElementById('save-confirm').textContent = 'שמור';
+  delete form.dataset.confirmed;
+
+  input.value = getLastName() || todayName();
+  dialog.showModal();
+  // Select the name without the extension for quick editing
+  input.setSelectionRange(0, input.value.replace(/\.json$/i, '').length);
+}
+
+async function fileExists(folder, name) {
+  try {
+    await folder.getFileHandle(name);
+    return true;
+  } catch (err) {
+    if (err.name === 'NotFoundError') return false;
+    throw err;
+  }
+}
+
+async function writeFile(folder, name, text) {
+  const handle = await folder.getFileHandle(name, { create: true });
+  const writable = await handle.createWritable();
+  await writable.write(text);
+  await writable.close();
+}
+
+function downloadFile(name, text) {
+  const blob = new Blob([text], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ----- Load dialog -----
+function setupLoadDialog() {
+  const dialog = document.getElementById('load-dialog');
+  document.getElementById('load-cancel').addEventListener('click', () => dialog.close());
+  document.getElementById('load-other').addEventListener('click', () => {
+    dialog.close();
+    document.getElementById('load-input').click();
+  });
+  dialog.addEventListener('close', refocusGrid);
+}
+
+async function openLoadDialog() {
+  if (!FS_SUPPORTED) {
+    document.getElementById('load-input').click();
+    return;
+  }
+
+  const dialog = document.getElementById('load-dialog');
+  const list = document.getElementById('load-list');
+
+  let folder;
+  try {
+    folder = await getFolder();
+  } catch (err) {
+    if (err.name !== 'AbortError') reportError('אין גישה לתיקייה', err);
+    return;
+  }
+
+  document.getElementById('load-folder').textContent = `תיקייה: ${folder.name}`;
+  list.replaceChildren();
+
+  try {
+    const files = [];
+    for await (const entry of folder.values()) {
+      if (entry.kind === 'file' && entry.name.toLowerCase().endsWith('.json')) {
+        files.push(await entry.getFile());
+      }
+    }
+    files.sort((a, b) => b.lastModified - a.lastModified);
+
+    if (files.length === 0) {
+      const li = document.createElement('li');
+      li.className = 'load-empty';
+      li.textContent = 'אין תשבצים שמורים בתיקייה';
+      list.appendChild(li);
+    }
+
+    for (const file of files) {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'load-item';
+      const name = document.createElement('span');
+      name.textContent = file.name;
+      const date = document.createElement('span');
+      date.className = 'load-date';
+      date.textContent = new Date(file.lastModified).toLocaleString('he-IL', {
+        dateStyle: 'short', timeStyle: 'short',
+      });
+      btn.append(name, date);
+      btn.addEventListener('click', async () => {
+        dialog.close();
+        if (await loadFromFile(file)) setLastName(file.name);
+      });
+      li.appendChild(btn);
+      list.appendChild(li);
+    }
+  } catch (err) {
+    reportError('שגיאה בקריאת התיקייה', err);
+    return;
+  }
+
+  dialog.showModal();
+  list.querySelector('button')?.focus();
+}
+
+// ----- Serialization -----
+function serializeState() {
   const extractedText = document.getElementById('extracted-text');
 
-  // Collect grid state
   const gridData = [];
   for (let r = 0; r < ROWS; r++) {
     gridData[r] = [];
     for (let c = 0; c < COLS; c++) {
       const cell = grid[r][c];
-      if (cell.classList.contains('black')) {
-        gridData[r][c] = '.';
-      } else {
-        gridData[r][c] = cell.textContent || '';
-      }
+      gridData[r][c] = cell.classList.contains('black') ? '.' : (cell.textContent || '');
     }
   }
 
-  const data = {
+  return JSON.stringify({
     definitions: extractedText.textContent || '',
-    grid: gridData
-  };
-
-  // Trigger download
-  const json = JSON.stringify(data, null, 2);
-  const blob = new Blob([json], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'crossword.json';
-  a.click();
-  URL.revokeObjectURL(url);
+    grid: gridData,
+  }, null, 2);
 }
 
-function loadFromFile(file) {
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    try {
-      const data = JSON.parse(e.target.result);
-      restoreState(data);
-    } catch (err) {
-      console.error('Failed to load file:', err);
-      alert('שגיאה בטעינת הקובץ');
-    }
-  };
-  reader.readAsText(file);
+async function loadFromFile(file) {
+  try {
+    const data = JSON.parse(await file.text());
+    restoreState(data);
+    setStatus(`📂 נטען: ${file.name}`);
+    return true;
+  } catch (err) {
+    reportError(`שגיאה בטעינת ${file.name}`, err);
+    return false;
+  }
+}
+
+function refocusGrid() {
+  grid[currentRow][currentCol].focus();
 }
 
 function restoreState(data) {
@@ -405,11 +677,9 @@ function restoreState(data) {
   }
 
   // Restore definitions text
-  if (data.definitions) {
-    const extractedText = document.getElementById('extracted-text');
-    extractedText.textContent = data.definitions;
-    extractedText.classList.add('visible');
-  }
+  const extractedText = document.getElementById('extracted-text');
+  extractedText.textContent = data.definitions || '';
+  extractedText.classList.toggle('visible', !!data.definitions);
 
   // Reset cursor to top-right
   focusCell(0, 0);

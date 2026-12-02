@@ -29,11 +29,39 @@
         <div class="file-buttons">
           <button id="save-btn" class="file-btn save-btn">💾 שמור</button>
           <button id="load-btn" class="file-btn load-btn">📂 טען</button>
+          <button id="folder-btn" class="file-btn load-btn" title="בחירת תיקיית השמירה">📁 תיקייה</button>
           <input type="file" id="load-input" accept=".json" hidden>
         </div>
+        <div id="file-status" class="file-status" role="status" aria-live="polite"></div>
       </div>
     </div>
   </div>
+
+  <!-- Save dialog -->
+  <dialog id="save-dialog" class="file-dialog">
+    <form method="dialog" id="save-form">
+      <h3>שמירת תשבץ</h3>
+      <div class="dialog-folder" id="save-folder"></div>
+      <label for="save-name">שם הקובץ</label>
+      <input type="text" id="save-name" autocomplete="off" required>
+      <div class="dialog-warning" id="save-warning" hidden></div>
+      <div class="dialog-buttons">
+        <button type="submit" id="save-confirm" class="file-btn save-btn">שמור</button>
+        <button type="button" id="save-cancel" class="file-btn load-btn">ביטול</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Load dialog -->
+  <dialog id="load-dialog" class="file-dialog">
+    <h3>טעינת תשבץ</h3>
+    <div class="dialog-folder" id="load-folder"></div>
+    <ul id="load-list" class="load-list"></ul>
+    <div class="dialog-buttons">
+      <button type="button" id="load-other" class="file-btn load-btn">ממיקום אחר…</button>
+      <button type="button" id="load-cancel" class="file-btn load-btn">ביטול</button>
+    </div>
+  </dialog>
 
   <script src="app.js"></script>
 </body>

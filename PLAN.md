@@ -79,6 +79,16 @@ The window is split into two side-by-side panels:
 - The extracted text appears in an **editable area** below, allowing manual correction of OCR errors.
 - Requires internet on first use to download Hebrew language data (~2MB, cached afterward).
 
+## Save / Load
+
+Puzzles are stored as JSON files (`{definitions, grid}`, `.` = end-of-word cell) in a folder the user chooses — intended to be a **locally synced cloud folder** such as `~/Insync/Crosswords`.
+
+- **📁 תיקייה** — pick the folder (File System Access API). The handle is kept in IndexedDB, so it is remembered across sessions; Chrome may ask to re-confirm access once per session.
+- **💾 שמור** — dialog asking for a file name (defaults to the last used name, or today's date). Warns before overwriting.
+- **📂 טען** — lists the `.json` files in the folder, newest first; "ממיקום אחר…" opens any file.
+- Browsers without the API (Firefox, Safari) fall back to download / file upload.
+- Do **not** pick a GNOME Online Accounts (GVFS) mount: its rename semantics are unreliable and can rename unrelated files.
+
 ## Deployment
 
 The app is a static site (HTML + CSS + JS) and can be hosted on any free static hosting provider:
