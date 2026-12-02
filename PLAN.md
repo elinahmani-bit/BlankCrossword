@@ -91,6 +91,12 @@ Puzzles are stored as JSON files (`{definitions, grid}`, `.` = end-of-word cell)
 
 ## Deployment
 
+Hosted on GitHub Pages from `main`. Pages serves assets with `max-age=600`, so `index.html` links them with a cache-busting version: `style.css?v=<hash>` and `app.js?v=<hash>`, where `<hash>` is the first 8 hex chars of the file's `sha1sum`. **Whenever `app.js` or `style.css` changes, update its `?v=` in `index.html` in the same commit** (done manually — there is no hook):
+
+```bash
+for f in app.js style.css; do v=$(sha1sum $f | cut -c1-8); sed -i -E "s#(\"$f)(\?v=[0-9a-f]+)?\"#\1?v=$v\"#" index.html; done
+```
+
 The app is a static site (HTML + CSS + JS) and can be hosted on any free static hosting provider:
 
 - **Netlify** — drag & drop at [app.netlify.com/drop](https://app.netlify.com/drop)
