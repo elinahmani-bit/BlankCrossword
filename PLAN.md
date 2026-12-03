@@ -14,24 +14,25 @@ A purely static web app — three files, no build step, no server:
 
 ## Layout
 
-The window is split into two side-by-side panels:
+The window is split into three side-by-side columns (RTL, right to left):
 
 ```
-┌──────────────────────────┬─────────────────────────┐
-│   Definitions (Right)    │   Crossword Grid (Left)  │
-│                          │                          │
-│   📰 Embedded newspaper  │      1  2  3 ... 12     │
-│                          │   א [ ][ ][ ]   [ ]     │
-│   [🔍 Extract Text]     │   ב [ ][ ][ ]   [ ]     │
-│                          │   ...                    │
-│   Extracted text         │   ל [ ][ ][ ]   [ ]     │
-│   (editable)             │                          │
-│                          │   Mode: שורה ↔           │
-└──────────────────────────┴─────────────────────────┘
+┌────────────────────┬────────────────────┬──────────────────────┐
+│  Crossword (left)  │ Definitions (mid)  │  Newspaper (right)   │
+│                    │                    │                      │
+│   1  2  3 ... 12   │ [📋 רשימה|✏️ טקסט] │  📰 Embedded page    │
+│ א [ ][ ][ ]   [ ]  │ אופקי              │                      │
+│ ...                │  א. … / …          │                      │
+│ ל [ ][ ][ ]   [ ]  │ אנכי               │                      │
+│                    │  1. … / …          │                      │
+│ Mode: שורה ↔       │                    │  [🔍 Extract Text]   │
+│ 💾 📂 📁           │                    │                      │
+└────────────────────┴────────────────────┴──────────────────────┘
 ```
 
-- **Definitions panel** (right, 700px) — embedded newspaper page, extract text via OCR.
-- **Crossword grid** (left) — 12×12 interactive grid.
+- **Newspaper** (right, widest flexible column) — embedded newspaper page and the OCR button.
+- **Definitions** (middle, flexible) — parsed definitions list, or the raw OCR text for corrections. Shows a hint until text is extracted or a puzzle is loaded.
+- **Crossword grid** (left, fixed width) — 12×12 interactive grid, mode indicator, Save/Load.
 
 ## Crossword Grid
 
@@ -78,6 +79,15 @@ The window is split into two side-by-side panels:
 - The frame is cross-origin, so its pixels can't be read directly — tab capture is the only way. The browser asks for permission on first use; the stream is kept open so later extractions don't re-prompt.
 - The extracted text appears in an **editable area** below, allowing manual correction of OCR errors.
 - Requires internet on first use to download Hebrew language data (~2MB, cached afterward).
+
+### Definitions list
+
+`definitions.js` parses the OCR text into horizontal entries (rows א–ל, under `אופקי:`) and vertical entries (columns 1–12, under `אנכי:`); within an entry, clues are separated by `/`, in the order the words appear (right-to-left / top-to-bottom).
+
+- OCR is noisy (`ה` for `ד.`, `ב,` / `ו:` / `-` for labels, `1.` for `11.`, `4` for `8`, missing commas, `אנבי` for `אנכי`), so the parser collects every plausible marker per label, scores clean ones above garbled ones, and picks the best-scoring sequence in label order. On all saved puzzles it recovers every entry with the correct number of clues.
+- A **📋 רשימה / ✏️ טקסט** toggle switches between the parsed list and the raw editable text; editing the text re-parses it. Unrecognized labels are flagged in red.
+- The entry for the cursor's row (row mode) or column (column mode) is highlighted, and the clue for the word under the cursor is bolded — the word index is counted from the end-of-word cells already marked in that line (runs of 1 cell are not words).
+- Clicking an entry jumps to the start of its row/column.
 
 ## Save / Load
 

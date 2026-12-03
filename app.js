@@ -14,6 +14,7 @@ document.addEventListener('DOMContentLoaded', () => {
   createGrid();
   setupOCR();
   setupSaveLoad();
+  setupDefinitions();
   focusCell(0, 0);
 });
 
@@ -115,6 +116,7 @@ function handleKeyDown(e) {
       prevCell.textContent = '';
       prevCell.classList.remove('black');
     }
+    updateActiveDefinition();
     return;
   }
 
@@ -123,6 +125,7 @@ function handleKeyDown(e) {
     e.preventDefault();
     cell.textContent = '';
     cell.classList.remove('black');
+    updateActiveDefinition();
     return;
   }
 
@@ -214,6 +217,7 @@ function updateHighlight() {
       grid[r][currentCol].classList.add('highlight');
     }
   }
+  updateActiveDefinition();
 }
 
 function updateModeIndicator() {
@@ -304,13 +308,13 @@ function setupOCR() {
 
       // Show extracted text
       extractedText.textContent = result.data.text;
-      extractedText.classList.add('visible');
+      updateDefinitions('list');
     } catch (err) {
       console.error('OCR error:', err);
       extractedText.textContent = err.name === 'NotAllowedError'
         ? 'נדרשת הרשאה ללכידת המסך כדי לחלץ טקסט.'
         : 'שגיאה בחילוץ טקסט. נסו שנית.';
-      extractedText.classList.add('visible');
+      updateDefinitions('text');
     } finally {
       // Reset button
       extractBtn.disabled = false;
@@ -679,8 +683,172 @@ function restoreState(data) {
   // Restore definitions text
   const extractedText = document.getElementById('extracted-text');
   extractedText.textContent = data.definitions || '';
-  extractedText.classList.toggle('visible', !!data.definitions);
+  updateDefinitions('list');
 
   // Reset cursor to top-right
   focusCell(0, 0);
+}
+
+// ===== Definitions List =====
+// The OCR text is parsed (definitions.js) into per-row and per-column entries
+// and shown as a list. The entry for the cursor's row (or column, in column
+// mode) is highlighted, and within it the clue of the word under the cursor.
+let parsedDefs = null;
+let defsView = 'list';
+
+function setupDefinitions() {
+  const extractedText = document.getElementById('extracted-text');
+
+  document.querySelectorAll('.defs-tab').forEach(tab => {
+    tab.addEventListener('click', () => updateDefinitions(tab.dataset.view));
+  });
+
+  // Re-parse as the user corrects the OCR text
+  let timer = null;
+  extractedText.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => updateDefinitions(), 300);
+  });
+
+  document.getElementById('definitions-list').addEventListener('click', (e) => {
+    const entry = e.target.closest('.def-entry');
+    if (!entry) return;
+    const index = Number(entry.dataset.index);
+    if (entry.dataset.kind === 'row') {
+      mode = 'row';
+      updateModeIndicator();
+      focusCell(index, 0);
+    } else {
+      mode = 'col';
+      updateModeIndicator();
+      focusCell(0, index);
+    }
+  });
+}
+
+// Re-parse the text, rebuild the list, and show the requested view
+// ('list' | 'text'; omitted = keep the current view).
+function updateDefinitions(view) {
+  const text = document.getElementById('extracted-text').textContent;
+  parsedDefs = text.trim() ? parseDefinitions(text) : null;
+  const found = parsedDefs
+    ? [...parsedDefs.rows, ...parsedDefs.cols].filter(e => !e.missing).length
+    : 0;
+
+  if (view) defsView = view;
+  if (found === 0 && defsView === 'list') defsView = 'text';
+
+  renderDefinitionsList();
+  showDefinitionsView(!!text.trim());
+  updateActiveDefinition();
+}
+
+function showDefinitionsView(hasText) {
+  const tabs = document.getElementById('defs-tabs');
+  const list = document.getElementById('definitions-list');
+  const extractedText = document.getElementById('extracted-text');
+
+  tabs.hidden = !hasText;
+  document.getElementById('defs-empty').hidden = hasText;
+  list.hidden = !hasText || defsView !== 'list';
+  extractedText.classList.toggle('visible', hasText && defsView === 'text');
+  tabs.querySelectorAll('.defs-tab').forEach(tab => {
+    const active = tab.dataset.view === defsView;
+    tab.classList.toggle('active', active);
+    tab.setAttribute('aria-selected', active);
+  });
+}
+
+function renderDefinitionsList() {
+  const list = document.getElementById('definitions-list');
+  list.replaceChildren();
+  if (!parsedDefs) return;
+
+  const section = (title, kind, entries) => {
+    const wrap = document.createElement('section');
+    wrap.className = 'def-section';
+    const h = document.createElement('h3');
+    h.textContent = title;
+    wrap.appendChild(h);
+    const ol = document.createElement('ol');
+    entries.forEach((entry, i) => {
+      const li = document.createElement('li');
+      li.className = 'def-entry' + (entry.missing ? ' missing' : '');
+      li.dataset.kind = kind;
+      li.dataset.index = i;
+      const label = document.createElement('span');
+      label.className = 'def-label';
+      label.textContent = entry.label;
+      const clues = document.createElement('span');
+      clues.className = 'def-clues';
+      if (entry.missing) {
+        clues.textContent = 'לא זוהה — יש לתקן בתצוגת הטקסט';
+      } else {
+        entry.clues.forEach((clue, k) => {
+          if (k > 0) {
+            const sep = document.createElement('span');
+            sep.className = 'def-sep';
+            sep.textContent = ' / ';
+            clues.appendChild(sep);
+          }
+          const c = document.createElement('span');
+          c.className = 'def-clue';
+          c.textContent = clue;
+          clues.appendChild(c);
+        });
+      }
+      li.append(label, clues);
+      ol.appendChild(li);
+    });
+    wrap.appendChild(ol);
+    return wrap;
+  };
+
+  list.append(
+    section('אופקי', 'row', parsedDefs.rows),
+    section('אנכי', 'col', parsedDefs.cols),
+  );
+}
+
+// Index of the word (run of 2+ non-black cells) containing position `pos`
+// in a line of cells, or -1 if the cursor is on a black cell or a 1-cell run.
+function wordIndexAt(cells, pos) {
+  let index = 0;
+  let start = 0;
+  for (let i = 0; i <= cells.length; i++) {
+    if (i === cells.length || cells[i].classList.contains('black')) {
+      const len = i - start;
+      if (pos >= start && pos < i) return len > 1 ? index : -1;
+      if (len > 1) index++;
+      start = i + 1;
+    }
+  }
+  return -1;
+}
+
+function updateActiveDefinition() {
+  const list = document.getElementById('definitions-list');
+  list.querySelectorAll('.def-entry.active').forEach(el => el.classList.remove('active'));
+  list.querySelectorAll('.def-clue.active').forEach(el => el.classList.remove('active'));
+  if (!parsedDefs) return;
+
+  const kind = mode === 'row' ? 'row' : 'col';
+  const index = mode === 'row' ? currentRow : currentCol;
+  const entry = list.querySelector(`.def-entry[data-kind="${kind}"][data-index="${index}"]`);
+  if (!entry) return;
+  entry.classList.add('active');
+
+  const line = mode === 'row'
+    ? grid[currentRow]
+    : grid.map(row => row[currentCol]);
+  const word = wordIndexAt(line, mode === 'row' ? currentCol : currentRow);
+  if (word >= 0) entry.querySelectorAll('.def-clue')[word]?.classList.add('active');
+
+  // Scroll only the list (scrollIntoView could also shift the whole page)
+  if (!list.hidden) {
+    const lr = list.getBoundingClientRect();
+    const er = entry.getBoundingClientRect();
+    if (er.top < lr.top) list.scrollTop += er.top - lr.top - 8;
+    else if (er.bottom > lr.bottom) list.scrollTop += er.bottom - lr.bottom + 8;
+  }
 }

@@ -315,13 +315,38 @@ body {
   text-align: center;
 }
 
-/* ===== Definitions Panel ===== */
-.definitions-panel {
+/* ===== Source & Definitions Panels ===== */
+.side-panel {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  width: 700px;
+  min-width: 280px;
   max-height: calc(100vh - 48px);
+}
+
+.source-panel {
+  flex: 1.2 1 0;
+}
+
+.definitions-panel {
+  flex: 1 1 0;
+}
+
+.defs-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  line-height: 1.7;
+  color: #888;
+  border: 2px dashed #d0d0d0;
+  border-radius: 12px;
+}
+
+.defs-empty[hidden] {
+  display: none;
 }
 
 .panel-title {
@@ -424,4 +449,97 @@ body {
 
 .extracted-text::-webkit-scrollbar-thumb:hover {
   background: #aaa;
+}
+
+/* ===== Definitions List ===== */
+.defs-tabs {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.defs-tabs[hidden],
+.definitions-list[hidden] {
+  display: none;
+}
+
+.defs-tab {
+  flex: 1;
+  padding: 8px 16px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: #1565c0;
+  background: white;
+  border: 2px solid #1565c0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.defs-tab.active {
+  color: white;
+  background: #1565c0;
+}
+
+.definitions-list {
+  flex: 1;
+  min-height: 80px;
+  overflow-y: auto;
+  background: white;
+  border: 2px solid #e0e0e0;
+  border-radius: 12px;
+  padding: 12px 16px;
+  direction: rtl;
+}
+
+.def-section + .def-section {
+  margin-top: 12px;
+}
+
+.def-section h3 {
+  font-size: 16px;
+  color: #1565c0;
+  margin-bottom: 4px;
+}
+
+.def-section ol {
+  list-style: none;
+}
+
+.def-entry {
+  display: flex;
+  gap: 10px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.def-entry:hover {
+  background: #f5f5f5;
+}
+
+.def-entry.active {
+  background: #e3f2fd;
+}
+
+.def-label {
+  flex-shrink: 0;
+  min-width: 1.6em;
+  font-weight: 700;
+  color: #1565c0;
+}
+
+.def-sep {
+  color: #aaa;
+}
+
+.def-clue.active {
+  font-weight: 700;
+  color: #0d47a1;
+}
+
+.def-entry.missing .def-clues {
+  color: #c62828;
+  font-style: italic;
 }

@@ -4,20 +4,31 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>תשבץ ריק - דף עבודה</title>
-  <link rel="stylesheet" href="style.css?v=a31571a9">
+  <link rel="stylesheet" href="style.css?v=543553e7">
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 </head>
 <body>
   <div class="container">
-    <!-- Definitions panel (right side in RTL — first child) -->
-    <div class="definitions-panel">
-      <h2 class="panel-title">הגדרות</h2>
+    <!-- Source panel (rightmost in RTL — first child) -->
+    <div class="side-panel source-panel">
+      <h2 class="panel-title">עיתון</h2>
       <iframe id="source-frame" class="source-frame" src="https://digital-edition.israelhayom.co.il/israel-hayom"></iframe>
       <button id="extract-btn" class="extract-btn">🔍 חלץ טקסט</button>
-      <div id="extracted-text" class="extracted-text" contenteditable="true"></div>
     </div>
 
-    <!-- Crossword panel (left side in RTL — second child) -->
+    <!-- Definitions panel (middle) -->
+    <div class="side-panel definitions-panel">
+      <h2 class="panel-title">הגדרות</h2>
+      <div id="defs-empty" class="defs-empty">נווטו בעיתון אל ההגדרות ולחצו על „🔍 חלץ טקסט”, או טענו תשבץ שמור.</div>
+      <div id="definitions-list" class="definitions-list" hidden></div>
+      <div id="extracted-text" class="extracted-text" contenteditable="true"></div>
+      <div id="defs-tabs" class="defs-tabs" role="tablist" hidden>
+        <button type="button" class="defs-tab active" data-view="list" role="tab">📋 רשימה</button>
+        <button type="button" class="defs-tab" data-view="text" role="tab">✏️ טקסט</button>
+      </div>
+    </div>
+
+    <!-- Crossword panel (leftmost in RTL — last child) -->
     <div class="crossword-panel">
       <h1 class="title">תשבץ ריק</h1>
       <div class="grid-wrapper">
@@ -63,6 +74,7 @@
     </div>
   </dialog>
 
-  <script src="app.js?v=44db2134"></script>
+  <script src="definitions.js?v=306f4fda"></script>
+  <script src="app.js?v=6b11b5a1"></script>
 </body>
 </html>
