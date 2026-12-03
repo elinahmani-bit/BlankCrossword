@@ -15,6 +15,7 @@ document.addEventListener('DOMContentLoaded', () => {
   setupOCR();
   setupSaveLoad();
   setupDefinitions();
+  setupLayout();
   focusCell(0, 0);
 });
 
@@ -236,6 +237,7 @@ function updateModeIndicator() {
 // Instead we capture the current tab (Screen Capture API) and crop the
 // frame's region. The stream is kept open so later extractions don't re-prompt.
 let captureStream = null;
+const OCR_TARGET_SCALE = 2; // captured pixels per CSS pixel fed to OCR
 
 async function getCaptureStream() {
   if (captureStream && captureStream.getVideoTracks().some(t => t.readyState === 'live')) {
@@ -275,10 +277,17 @@ async function captureSourceFrame() {
   const w = frame.clientWidth * scaleX;
   const h = frame.clientHeight * scaleY;
 
+  // Upscale so the image has ~2 pixels per CSS pixel: Tesseract misreads
+  // small text, e.g. when the newspaper is zoomed out to fit a narrow column.
+  const upscale = Math.min(3, Math.max(1, OCR_TARGET_SCALE / scaleX));
+
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(w);
-  canvas.height = Math.round(h);
-  canvas.getContext('2d').drawImage(video, x, y, w, h, 0, 0, canvas.width, canvas.height);
+  canvas.width = Math.round(w * upscale);
+  canvas.height = Math.round(h * upscale);
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(video, x, y, w, h, 0, 0, canvas.width, canvas.height);
 
   video.pause();
   video.srcObject = null;
@@ -852,4 +861,167 @@ function updateActiveDefinition() {
     if (er.top < lr.top) list.scrollTop += er.top - lr.top - 8;
     else if (er.bottom > lr.bottom) list.scrollTop += er.bottom - lr.bottom + 8;
   }
+}
+
+// ===== Layout: resizable columns & grid sizing =====
+// The newspaper and definitions columns have user-set widths (dragged via
+// the dividers, remembered per browser); the crossword column takes the
+// rest, and its cell size is fitted to both its width and the window height.
+const LAYOUT_KEY = 'crossword.columnWidths';
+const MIN_SIDE_W = 200;
+const MIN_CELL = 26;
+const MAX_CELL = 44;
+const SIDE_PANEL_IDS = ['source-panel', 'definitions-panel'];
+let columnWidths = null; // { 'source-panel': px, 'definitions-panel': px }
+
+function setupLayout() {
+  try {
+    columnWidths = JSON.parse(localStorage.getItem(LAYOUT_KEY)) || null;
+  } catch {
+    columnWidths = null;
+  }
+  applyColumnWidths();
+
+  document.querySelectorAll('.splitter').forEach(setupSplitter);
+
+  window.addEventListener('resize', applyColumnWidths);
+  new ResizeObserver(fitGrid).observe(document.querySelector('.crossword-panel'));
+}
+
+function containerInnerWidth() {
+  const container = document.querySelector('.container');
+  const cs = getComputedStyle(container);
+  const splitters = [...container.querySelectorAll('.splitter')]
+    .reduce((sum, el) => sum + el.offsetWidth, 0);
+  return container.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - splitters;
+}
+
+// Width the crossword column needs for a given cell size
+function gridColumnWidth(cell) {
+  return cell * 12 + 80; // row labels + wrapper padding
+}
+
+function defaultColumnWidths() {
+  // Give the crossword only the width it can use at the height-limited cell size
+  const cell = Math.max(MIN_CELL, Math.min(MAX_CELL, gridCellLimits().byHeight));
+  const free = containerInnerWidth() - gridColumnWidth(cell);
+  const source = Math.max(MIN_SIDE_W, Math.round(free * 0.6));
+  const defs = Math.max(MIN_SIDE_W, free - source);
+  return { 'source-panel': source, 'definitions-panel': defs };
+}
+
+// Apply saved (or default) widths, shrinking them if the window is too
+// small to also fit the crossword at its minimum size. The saved values
+// are kept, so widening the window restores them.
+function applyColumnWidths() {
+  const wanted = columnWidths || defaultColumnWidths();
+  let source = wanted['source-panel'];
+  let defs = wanted['definitions-panel'];
+
+  const maxSides = containerInnerWidth() - gridColumnWidth(MIN_CELL);
+  const excess = source + defs - maxSides;
+  if (excess > 0) {
+    // Shrink both proportionally; if one hits its minimum, take the rest
+    // from the other.
+    const ratio = source / (source + defs);
+    defs = Math.max(MIN_SIDE_W, Math.round(defs - excess * (1 - ratio)));
+    source = Math.max(MIN_SIDE_W, maxSides - defs);
+    defs = Math.max(MIN_SIDE_W, maxSides - source);
+  }
+
+  document.getElementById('source-panel').style.width = `${source}px`;
+  document.getElementById('definitions-panel').style.width = `${defs}px`;
+}
+
+function saveColumnWidths() {
+  try {
+    if (columnWidths) localStorage.setItem(LAYOUT_KEY, JSON.stringify(columnWidths));
+    else localStorage.removeItem(LAYOUT_KEY);
+  } catch { /* ignore */ }
+}
+
+function setupSplitter(splitter) {
+  const panel = document.getElementById(splitter.dataset.panel);
+
+  const setWidth = (px) => {
+    const others = SIDE_PANEL_IDS
+      .filter(id => id !== panel.id)
+      .reduce((sum, id) => sum + document.getElementById(id).offsetWidth, 0);
+    const max = containerInnerWidth() - gridColumnWidth(MIN_CELL) - others;
+    const width = Math.round(Math.min(max, Math.max(MIN_SIDE_W, px)));
+    columnWidths = {
+      'source-panel': document.getElementById('source-panel').offsetWidth,
+      'definitions-panel': document.getElementById('definitions-panel').offsetWidth,
+      [panel.id]: width,
+    };
+    applyColumnWidths();
+  };
+
+  // The panel is on the divider's right (RTL), so dragging left widens it
+  splitter.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = panel.offsetWidth;
+    splitter.setPointerCapture(e.pointerId);
+    splitter.classList.add('dragging');
+    document.body.classList.add('resizing');
+
+    const move = (ev) => setWidth(startW + (startX - ev.clientX));
+    const up = () => {
+      splitter.releasePointerCapture(e.pointerId);
+      splitter.classList.remove('dragging');
+      document.body.classList.remove('resizing');
+      splitter.removeEventListener('pointermove', move);
+      splitter.removeEventListener('pointerup', up);
+      splitter.removeEventListener('pointercancel', up);
+      saveColumnWidths();
+    };
+    splitter.addEventListener('pointermove', move);
+    splitter.addEventListener('pointerup', up);
+    splitter.addEventListener('pointercancel', up);
+  });
+
+  // Keyboard: arrows resize (Shift = bigger steps)
+  splitter.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const step = e.shiftKey ? 50 : 10;
+    setWidth(panel.offsetWidth + (e.key === 'ArrowLeft' ? step : -step));
+    saveColumnWidths();
+  });
+
+  // Double-click: back to the default layout
+  splitter.addEventListener('dblclick', () => {
+    columnWidths = null;
+    saveColumnWidths();
+    applyColumnWidths();
+  });
+}
+
+// Largest cell size that fits the crossword column's height / width
+function gridCellLimits() {
+  const panel = document.querySelector('.crossword-panel');
+  const wrapper = panel.querySelector('.grid-wrapper');
+  const table = document.getElementById('crossword-grid');
+
+  const cs = getComputedStyle(panel);
+  const gap = parseFloat(cs.rowGap) || 0;
+  const wrapperPad = wrapper.offsetHeight - table.offsetHeight;
+  const headerRowH = table.rows[0].offsetHeight;
+  const rowLabelW = table.rows[0].cells[0].offsetWidth;
+
+  const otherH = [...panel.children]
+    .filter(el => el !== wrapper)
+    .reduce((sum, el) => sum + el.offsetHeight, 0);
+  const availH = panel.clientHeight - otherH - gap * (panel.children.length - 1)
+    - wrapperPad - headerRowH - 4;
+  const availW = panel.clientWidth - (wrapper.offsetWidth - table.offsetWidth) - rowLabelW - 4;
+  return { byHeight: availH / 12, byWidth: availW / 12 };
+}
+
+// Fit the grid cells to the crossword column's width and height
+function fitGrid() {
+  const { byHeight, byWidth } = gridCellLimits();
+  const cell = Math.floor(Math.max(MIN_CELL, Math.min(MAX_CELL, byHeight, byWidth)));
+  document.documentElement.style.setProperty('--cell', `${cell}px`);
 }

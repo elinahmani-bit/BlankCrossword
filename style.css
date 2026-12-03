@@ -18,20 +18,60 @@ body {
   --button-h: 40px;
   --status-h: 20px;
   --status-gap: 6px;
+  --cell: 44px;        /* grid cell size, set by app.js to fit the column */
+  --splitter-w: 24px;
 }
 
 .container {
   display: flex;
   height: 100vh;
   padding: 24px;
-  gap: 24px;
   direction: rtl;
-  justify-content: center;
+}
+
+/* ===== Column Dividers ===== */
+.splitter {
+  flex: 0 0 var(--splitter-w);
+  position: relative;
+  cursor: col-resize;
+  outline: none;
+  touch-action: none;
+}
+
+.splitter::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 48px;
+  transform: translate(-50%, -50%);
+  border-radius: 2px;
+  background: #cfd8dc;
+  transition: background-color 0.15s ease, height 0.15s ease;
+}
+
+.splitter:hover::after,
+.splitter:focus-visible::after,
+.splitter.dragging::after {
+  background: #1565c0;
+  height: 96px;
+}
+
+/* While dragging, the iframe must not swallow pointer events */
+body.resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+body.resizing iframe {
+  pointer-events: none;
 }
 
 /* ===== Crossword Panel ===== */
 .crossword-panel {
-  flex: 0 0 auto;
+  flex: 1 1 0;
+  min-width: calc(26px * 12 + 80px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -66,7 +106,7 @@ body {
 }
 
 #crossword-grid th {
-  width: 44px;
+  width: var(--cell);
   height: 32px;
   text-align: center;
   font-size: 15px;
@@ -92,8 +132,8 @@ body {
 
 /* ===== Cells ===== */
 #crossword-grid td {
-  width: 44px;
-  height: 44px;
+  width: var(--cell);
+  height: var(--cell);
   border: 1.5px solid #9e9e9e;
   padding: 0;
   position: relative;
@@ -105,7 +145,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 22px;
+  font-size: calc(var(--cell) * 0.5);
   font-weight: 600;
   color: #1a1a2e;
   outline: none;
@@ -341,17 +381,15 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  min-width: 280px;
+  min-width: 200px;
   max-height: calc(100vh - 48px);
   padding-bottom: calc(var(--status-h) + var(--status-gap));
 }
 
-.source-panel {
-  flex: 1.2 1 0;
-}
-
+/* Widths are set in px by app.js (draggable dividers) */
+.source-panel,
 .definitions-panel {
-  flex: 1 1 0;
+  flex: 0 0 auto;
 }
 
 .defs-empty {
@@ -391,6 +429,7 @@ body {
 /* ===== Extract Button ===== */
 .extract-btn {
   flex-shrink: 0;
+  white-space: nowrap;
   height: var(--button-h);
   padding: 0 20px;
   font-size: 16px;
@@ -489,7 +528,8 @@ body {
 .defs-tab {
   flex: 1;
   height: var(--button-h);
-  padding: 0 16px;
+  padding: 0 8px;
+  white-space: nowrap;
   font: inherit;
   font-size: 15px;
   font-weight: 600;

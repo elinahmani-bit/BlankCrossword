@@ -4,20 +4,23 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>תשבץ ריק - דף עבודה</title>
-  <link rel="stylesheet" href="style.css?v=ae67ebc3">
+  <link rel="stylesheet" href="style.css?v=60ca60c1">
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 </head>
 <body>
   <div class="container">
     <!-- Source panel (rightmost in RTL — first child) -->
-    <div class="side-panel source-panel">
+    <div class="side-panel source-panel" id="source-panel">
       <h2 class="panel-title">עיתון</h2>
       <iframe id="source-frame" class="source-frame" src="https://digital-edition.israelhayom.co.il/israel-hayom"></iframe>
       <button id="extract-btn" class="extract-btn">🔍 חלץ טקסט</button>
     </div>
 
+    <div class="splitter" data-panel="source-panel" role="separator" aria-orientation="vertical" tabindex="0"
+         title="גררו לשינוי הרוחב · לחיצה כפולה לאיפוס"></div>
+
     <!-- Definitions panel (middle) -->
-    <div class="side-panel definitions-panel">
+    <div class="side-panel definitions-panel" id="definitions-panel">
       <h2 class="panel-title">הגדרות</h2>
       <div id="defs-empty" class="defs-empty">נווטו בעיתון אל ההגדרות ולחצו על „🔍 חלץ טקסט”, או טענו תשבץ שמור.</div>
       <div id="definitions-list" class="definitions-list" hidden></div>
@@ -27,6 +30,9 @@
         <button type="button" class="defs-tab" data-view="text" role="tab">✏️ טקסט</button>
       </div>
     </div>
+
+    <div class="splitter" data-panel="definitions-panel" role="separator" aria-orientation="vertical" tabindex="0"
+         title="גררו לשינוי הרוחב · לחיצה כפולה לאיפוס"></div>
 
     <!-- Crossword panel (leftmost in RTL — last child) -->
     <div class="crossword-panel">
@@ -75,6 +81,6 @@
   </dialog>
 
   <script src="definitions.js?v=306f4fda"></script>
-  <script src="app.js?v=0934562c"></script>
+  <script src="app.js?v=80928c51"></script>
 </body>
 </html>

@@ -32,7 +32,13 @@ The window is split into three side-by-side columns (RTL, right to left):
 
 - **Newspaper** (right, widest flexible column) — embedded newspaper page and the OCR button.
 - **Definitions** (middle, flexible) — parsed definitions list, or the raw OCR text for corrections. Shows a hint until text is extracted or a puzzle is loaded.
-- **Crossword grid** (left, fixed width) — 12×12 interactive grid, mode indicator, Save/Load.
+- **Crossword grid** (left) — 12×12 interactive grid, mode indicator, Save/Load.
+
+### Resizable columns
+
+- Two **drag handles** sit between the columns. Dragging sets the width of the newspaper / definitions column (arrow keys work on a focused handle; double-click resets to the default). Widths are remembered per browser (`localStorage`).
+- The crossword column takes the remaining width. Its **cell size adapts** (26–44px, `--cell`) to fit both the column width and the window height, so on narrow or short screens (e.g. 1920×1080 at 125–150% scaling) the newspaper can be made wide enough for the definitions.
+- Defaults: the crossword gets the width it can use at the height-limited cell size; the rest is split 60/40 between newspaper and definitions. If the window is too small for the saved widths, they shrink temporarily (saved values are kept).
 
 ## Crossword Grid
 
@@ -77,6 +83,7 @@ The window is split into three side-by-side columns (RTL, right to left):
 - Powered by **Tesseract.js** (runs entirely in the browser, no server required).
 - Clicking **"🔍 חלץ טקסט"** captures the current tab (Screen Capture API), crops it to the source frame, and extracts Hebrew text (~5–15 seconds).
 - The frame is cross-origin, so its pixels can't be read directly — tab capture is the only way. The browser asks for permission on first use; the stream is kept open so later extractions don't re-prompt.
+- The captured image is upscaled to ~2 pixels per CSS pixel before OCR (no-op on 2× displays), which helps with small text when the newspaper is zoomed out.
 - The extracted text appears in an **editable area** below, allowing manual correction of OCR errors.
 - Requires internet on first use to download Hebrew language data (~2MB, cached afterward).
 
