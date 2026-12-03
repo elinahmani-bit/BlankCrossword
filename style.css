@@ -14,6 +14,12 @@ body {
 }
 
 /* ===== Layout ===== */
+:root {
+  --button-h: 40px;
+  --status-h: 20px;
+  --status-gap: 6px;
+}
+
 .container {
   display: flex;
   height: 100vh;
@@ -30,6 +36,13 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 16px;
+  max-height: calc(100vh - 48px);
+}
+
+/* Push mode indicator, buttons and notification to the bottom of the column */
+.crossword-panel .controls {
+  margin-top: auto;
+  align-self: stretch;
 }
 
 .title {
@@ -167,7 +180,8 @@ body {
 }
 
 .file-btn {
-  padding: 8px 20px;
+  height: var(--button-h);
+  padding: 0 20px;
   font-size: 15px;
   font-weight: 600;
   border: 2px solid #1565c0;
@@ -194,13 +208,20 @@ body {
   background: #e3f2fd;
 }
 
+/* One reserved line under the buttons; long messages are truncated
+   (full text in the tooltip) so the buttons never move. */
 .file-status {
+  height: var(--status-h);
+  line-height: var(--status-h);
+  margin-top: calc(var(--status-gap) - 6px);
+  width: 100%;
+  max-width: 460px;
   font-size: 13px;
   color: #666;
-  min-height: 1.4em;
-  max-width: 420px;
   text-align: center;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .file-status.error {
@@ -322,6 +343,7 @@ body {
   gap: 12px;
   min-width: 280px;
   max-height: calc(100vh - 48px);
+  padding-bottom: calc(var(--status-h) + var(--status-gap));
 }
 
 .source-panel {
@@ -369,7 +391,8 @@ body {
 /* ===== Extract Button ===== */
 .extract-btn {
   flex-shrink: 0;
-  padding: 10px 20px;
+  height: var(--button-h);
+  padding: 0 20px;
   font-size: 16px;
   font-weight: 600;
   color: white;
@@ -465,7 +488,8 @@ body {
 
 .defs-tab {
   flex: 1;
-  padding: 8px 16px;
+  height: var(--button-h);
+  padding: 0 16px;
   font: inherit;
   font-size: 15px;
   font-weight: 600;
@@ -508,8 +532,7 @@ body {
 
 .def-entry {
   display: flex;
-  gap: 10px;
-  padding: 4px 8px;
+  padding: 1.5px 8px;
   border-radius: 6px;
   line-height: 1.5;
   cursor: pointer;

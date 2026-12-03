@@ -427,6 +427,7 @@ function updateFolderStatus() {
 function setStatus(text, isError = false) {
   const el = document.getElementById('file-status');
   el.textContent = text;
+  el.title = text; // full text on hover when truncated
   el.classList.toggle('error', isError);
 }
 
