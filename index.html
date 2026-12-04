@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>תשבץ ריק - דף עבודה</title>
-  <link rel="stylesheet" href="style.css?v=60ca60c1">
+  <link rel="stylesheet" href="style.css?v=178d9dc1">
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 </head>
 <body>
@@ -25,9 +25,13 @@
       <div id="defs-empty" class="defs-empty">נווטו בעיתון אל ההגדרות ולחצו על „🔍 חלץ טקסט”, או טענו תשבץ שמור.</div>
       <div id="definitions-list" class="definitions-list" hidden></div>
       <div id="extracted-text" class="extracted-text" contenteditable="true"></div>
-      <div id="defs-tabs" class="defs-tabs" role="tablist" hidden>
-        <button type="button" class="defs-tab active" data-view="list" role="tab">📋 רשימה</button>
-        <button type="button" class="defs-tab" data-view="text" role="tab">✏️ טקסט</button>
+      <div id="hint-box" class="hint-box" role="status" aria-live="polite" hidden></div>
+      <div id="defs-footer" class="defs-footer" hidden>
+        <div id="defs-tabs" class="defs-tabs" role="tablist">
+          <button type="button" class="defs-tab active" data-view="list" role="tab">📋 רשימה</button>
+          <button type="button" class="defs-tab" data-view="text" role="tab">✏️ טקסט</button>
+        </div>
+        <button type="button" id="hint-btn" class="defs-tab hint-btn" title="רמז למילה שתחת הסמן (לחיצה נוספת = רמז חזק יותר)">💡 רמז</button>
       </div>
     </div>
 
@@ -81,6 +85,6 @@
   </dialog>
 
   <script src="definitions.js?v=306f4fda"></script>
-  <script src="app.js?v=f034e32e"></script>
+  <script src="app.js?v=76746611"></script>
 </body>
 </html>

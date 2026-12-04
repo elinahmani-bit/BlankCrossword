@@ -96,7 +96,32 @@ The window is split into three side-by-side columns (RTL, right to left):
 - The entry for the cursor's row (row mode) or column (column mode) is highlighted, and the clue for the word under the cursor is bolded — the word index is counted from the end-of-word cells already marked in that line (runs of 1 cell are not words).
 - Clicking an entry jumps to the start of its row/column.
 
-## Save / Load
+## Hints (💡)
+
+A **💡 רמז** button (bottom of the definitions column) gives a hint for the **target clue**: the clue clicked in the definitions list, or else the word under the cursor. Clicking a clue selects it (bold) and moves the cursor to its row/column, so any clue — e.g. the last one in a line — can be asked about before its black cells are marked. The selection stays while the cursor stays in that line. Each click on 💡 goes one level deeper — the grid itself is never changed:
+
+1. **Nudge** — a hint without the answer (category, spelling convention, "full name", …).
+2. **Letter** — the letter of the cell under the cursor; if the word's position isn't known yet, its first letter and length.
+3. **Answer** — the full answer with its confidence, plus alternatives.
+
+The word's cells are treated as known only when **every word end in the line is marked** (as many words as clues). Until then the hint uses the clue alone — the cells between the cursor and some black cell are not assumed to be the word.
+
+How it works:
+- The app sends the clue and, when the word's cells are known, its **letter pattern** (letters already entered, `_` for empty; empty = unknown) to a **local helper**, `hint-server.py`, which runs `claude -p` (Claude Code, non-interactive, using this PC's Claude Code login) with no tools and a fixed JSON output schema. It returns up to 8 ranked candidates and a nudge.
+- When the pattern is known, the app keeps only candidates that **fit the letters already in the grid** and the exact length. If none fits, it asks again with the new letters, and says so if still nothing fits.
+- One Claude call per word (~5–10 s, ≈2¢); further levels and repeated requests are instant (cached).
+
+Running the helper (on each PC that should give hints; requires Claude Code installed and logged in):
+
+```bash
+python3 hint-server.py        # leave it running, then open http://127.0.0.1:8765
+```
+
+The helper also **serves the app** at that address. Use it instead of double-clicking `index.html`: a page opened as a file has a `null` origin, which the helper refuses (sandboxed frames on any website share that origin, so allowing it would let any site use the helper). The GitHub Pages site can also use the helper while it runs. Note that remembered settings (save folder, column widths) are per address, so they are set once for each.
+
+Security: the helper listens on 127.0.0.1 only, accepts requests only from the app's origins (`https://elinahmani-bit.github.io`, `http://localhost:8000`; more via `HINT_ORIGINS`), accepts only a validated clue + pattern (never a free-form prompt), and runs Claude with no tools and no saved session. Chrome may ask once to allow the page to access devices on the local network.
+
+
 
 Puzzles are stored as JSON files in a folder the user chooses — intended to be a **locally synced cloud folder** such as `~/Insync/Crosswords`.
 

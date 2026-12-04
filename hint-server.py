@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""Local hint helper for the Blank Crossword app.
+
+The web app (served from GitHub Pages or localhost) can't run programs, so it
+sends hint requests here. This helper runs `claude -p` (Claude Code in
+non-interactive mode, using this machine's Claude Code login) with no tools,
+and returns ranked candidate answers plus a nudge.
+
+    python3 hint-server.py            # then open http://127.0.0.1:8765
+
+It also serves the app itself at that address, so the page and the helper
+share one origin (a page opened by double-clicking index.html has a "null"
+origin, which the helper refuses: sandboxed frames on any website have it too).
+
+Security: listens on 127.0.0.1 only; accepts requests only from the app's
+origins; accepts only a clue + letter pattern (validated), never a free-form
+prompt; Claude runs with no tools and no saved session.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HOST = '127.0.0.1'
+PORT = int(os.environ.get('HINT_PORT', '8765'))
+ALLOWED_ORIGINS = {
+    'https://elinahmani-bit.github.io',
+    f'http://127.0.0.1:{PORT}',
+    f'http://localhost:{PORT}',
+    'http://localhost:8000',
+    'http://127.0.0.1:8000',
+}
+ALLOWED_ORIGINS |= set(filter(None, os.environ.get('HINT_ORIGINS', '').split(',')))
+MODEL = os.environ.get('HINT_MODEL', 'opus')
+TIMEOUT_S = 120
+MAX_BODY = 4096
+
+# Static files of the app, served from this script's folder (nothing else)
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+STATIC_FILES = {
+    'index.html': 'text/html; charset=utf-8',
+    'app.js': 'text/javascript; charset=utf-8',
+    'definitions.js': 'text/javascript; charset=utf-8',
+    'style.css': 'text/css; charset=utf-8',
+}
+
+FINALS = str.maketrans('םןץףך', 'מנצפכ')
+PATTERN_RE = re.compile(r'^[א-ת_]{2,12}$')
+
+SYSTEM_PROMPT = """You help solve Hebrew blank crosswords (תשבץ ריק), one word at a time.
+
+Answer conventions of these puzzles:
+- No final letter forms: write מ נ צ פ כ instead of ם ן ץ ף ך.
+- Multi-word answers are written joined, without spaces or punctuation.
+- A person may be given by last name alone, or by full name in either order
+  (last name + first name, or first name + last name), joined.
+- Defective spelling (כתיב חסר, without extra ו/י) is common; consider both
+  full and defective spellings.
+- Classic Hebrew crossword vocabulary is common: short, rare, biblical or
+  archaic words and synonyms that appear mostly in crosswords.
+- Places include small Israeli localities (moshavim, kibbutzim).
+
+You get a clue and, when known, a letter pattern of the cells the word occupies, where "_"
+is an unknown letter. If the length is marked exact, every candidate must have
+exactly that length and match every given letter. If not exact, the word starts
+at the first cell and may be shorter than the pattern; given letters still
+must match. If the pattern is unknown, the length is unknown too: give the
+most likely answers of any length (2-12 letters).
+
+Return up to 8 candidate answers ranked best first, each with a confidence,
+and a short nudge in Hebrew: a hint that helps without revealing the answer or
+its letters (e.g. the category, the spelling convention, "שם פרטי ושם משפחה").
+Only output answers you believe could really fit the clue."""
+
+SCHEMA = {
+    'type': 'object',
+    'additionalProperties': False,
+    'required': ['nudge', 'candidates'],
+    'properties': {
+        'nudge': {'type': 'string'},
+        'candidates': {
+            'type': 'array',
+            'items': {
+                'type': 'object',
+                'additionalProperties': False,
+                'required': ['answer', 'confidence'],
+                'properties': {
+                    'answer': {'type': 'string'},
+                    'confidence': {'type': 'string', 'enum': ['high', 'medium', 'low']},
+                },
+            },
+        },
+    },
+}
+
+_cache = {}
+_cache_lock = threading.Lock()
+
+
+def normalize(word):
+    word = word.translate(FINALS)
+    return ''.join(ch for ch in word if 'א' <= ch <= 'ת')
+
+
+def ask_claude(clue, pattern, exact):
+    claude = shutil.which('claude')
+    if not claude:
+        raise RuntimeError('claude command not found')
+    if not pattern:
+        user = f'Clue: "{clue}"\nPattern: unknown (length and letters unknown)'
+    else:
+        length_note = f'length {len(pattern)}, exact' if exact else f'up to {len(pattern)} letters, not exact'
+        user = f'Clue: "{clue}"\nPattern: {pattern} ({length_note})'
+    proc = subprocess.run(
+        [claude, '-p', '--model', MODEL, '--tools', '', '--no-session-persistence',
+         '--output-format', 'json', '--system-prompt', SYSTEM_PROMPT,
+         '--json-schema', json.dumps(SCHEMA), user],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TIMEOUT_S,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f'claude exited with {proc.returncode}: {proc.stderr.strip()[:300]}')
+    out = json.loads(proc.stdout)
+    if out.get('is_error'):
+        raise RuntimeError(str(out.get('result'))[:300])
+    data = out.get('structured_output') or json.loads(out.get('result') or '{}')
+    candidates = []
+    seen = set()
+    for c in data.get('candidates', []):
+        ans = normalize(str(c.get('answer', '')))
+        if len(ans) >= 2 and ans not in seen:
+            seen.add(ans)
+            candidates.append({'answer': ans, 'confidence': c.get('confidence', 'low')})
+    return {'nudge': str(data.get('nudge', ''))[:400], 'candidates': candidates[:8],
+            'cost_usd': out.get('total_cost_usd')}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = 'CrosswordHint/1'
+
+    def _origin(self):
+        origin = self.headers.get('Origin', '')
+        return origin if origin in ALLOWED_ORIGINS else None
+
+    def _send(self, status, body, origin):
+        data = json.dumps(body, ensure_ascii=False).encode('utf-8')
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(data)))
+        if origin:
+            self.send_header('Access-Control-Allow-Origin', origin)
+            self.send_header('Vary', 'Origin')
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_OPTIONS(self):  # CORS preflight (incl. Chrome's private/local network access)
+        origin = self._origin()
+        if not origin:
+            self.send_response(403)
+            self.end_headers()
+            return
+        self.send_response(204)
+        self.send_header('Access-Control-Allow-Origin', origin)
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        self.send_header('Access-Control-Allow-Private-Network', 'true')
+        self.send_header('Access-Control-Max-Age', '600')
+        self.send_header('Vary', 'Origin')
+        self.end_headers()
+
+    def do_GET(self):
+        origin = self._origin()
+        path = self.path.split('?', 1)[0]
+        if path == '/health':
+            self._send(200, {'ok': True}, origin)
+            return
+        name = 'index.html' if path == '/' else path.lstrip('/')
+        if name in STATIC_FILES:
+            with open(os.path.join(APP_DIR, name), 'rb') as f:
+                data = f.read()
+            self.send_response(200)
+            self.send_header('Content-Type', STATIC_FILES[name])
+            self.send_header('Content-Length', str(len(data)))
+            self.send_header('Cache-Control', 'no-cache')
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        self._send(404, {'error': 'not found'}, origin)
+
+    def do_POST(self):
+        origin = self._origin()
+        if not origin:
+            self._send(403, {'error': 'origin not allowed'}, None)
+            return
+        if self.path != '/hint':
+            self._send(404, {'error': 'not found'}, origin)
+            return
+        length = int(self.headers.get('Content-Length') or 0)
+        if length <= 0 or length > MAX_BODY:
+            self._send(400, {'error': 'bad request size'}, origin)
+            return
+        try:
+            req = json.loads(self.rfile.read(length))
+            clue = str(req['clue']).strip()
+            pattern = str(req['pattern']).translate(FINALS)
+            exact = bool(req.get('exact'))
+        except (ValueError, KeyError, TypeError):
+            self._send(400, {'error': 'bad request'}, origin)
+            return
+        if not (1 <= len(clue) <= 200) or (pattern and not PATTERN_RE.match(pattern)):
+            self._send(400, {'error': 'bad clue or pattern'}, origin)
+            return
+
+        key = (clue, pattern, exact)
+        with _cache_lock:
+            cached = _cache.get(key)
+        if cached:
+            self._send(200, {**cached, 'cached': True}, origin)
+            return
+        try:
+            result = ask_claude(clue, pattern, exact)
+        except subprocess.TimeoutExpired:
+            self._send(504, {'error': 'claude timed out'}, origin)
+            return
+        except Exception as e:  # report, don't crash the server
+            print(f'hint error: {e}', file=sys.stderr)
+            self._send(502, {'error': str(e)[:300]}, origin)
+            return
+        with _cache_lock:
+            _cache[key] = result
+        print(f'hint: "{clue}" {pattern} → {[c["answer"] for c in result["candidates"]]}'
+              f' (${result.get("cost_usd") or 0:.3f})', file=sys.stderr)
+        self._send(200, result, origin)
+
+    def log_message(self, fmt, *args):  # keep the console quiet
+        pass
+
+
+if __name__ == '__main__':
+    if not shutil.which('claude'):
+        sys.exit('claude (Claude Code) was not found on PATH.')
+    httpd = ThreadingHTTPServer((HOST, PORT), Handler)
+    print(f'Crossword app + hint helper: open http://{HOST}:{PORT}  (Ctrl+C to stop)', file=sys.stderr)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass

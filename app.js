@@ -16,6 +16,7 @@ document.addEventListener('DOMContentLoaded', () => {
   setupSaveLoad();
   setupDefinitions();
   setupLayout();
+  setupHints();
   focusCell(0, 0);
 });
 
@@ -80,10 +81,11 @@ function createGrid() {
 function handleKeyDown(e) {
   const cell = grid[currentRow][currentCol];
 
-  // Hebrew letter input (א-ת including final forms)
+  // Hebrew letter input (א-ת; final forms are stored as regular letters,
+  // as crosswords write them: ם→מ, ן→נ, ץ→צ, ף→פ, ך→כ)
   if (isHebrewLetter(e.key)) {
     e.preventDefault();
-    cell.textContent = e.key;
+    cell.textContent = normalizeHebrew(e.key);
     cell.classList.remove('black');
     advanceCursor();
     return;
@@ -748,7 +750,7 @@ function restoreState(data) {
           cell.textContent = '';
           cell.classList.add('black');
         } else {
-          cell.textContent = value;
+          cell.textContent = normalizeHebrew(value);
         }
       }
     }
@@ -788,6 +790,13 @@ function setupDefinitions() {
     const entry = e.target.closest('.def-entry');
     if (!entry) return;
     const index = Number(entry.dataset.index);
+    const clueEl = e.target.closest('.def-clue');
+    if (clueEl) {
+      const word = [...entry.querySelectorAll('.def-clue')].indexOf(clueEl);
+      selectClue(entry.dataset.kind, index, word);
+      return;
+    }
+    selectedClue = null;
     if (entry.dataset.kind === 'row') {
       mode = 'row';
       updateModeIndicator();
@@ -822,7 +831,7 @@ function showDefinitionsView(hasText) {
   const list = document.getElementById('definitions-list');
   const extractedText = document.getElementById('extracted-text');
 
-  tabs.hidden = !hasText;
+  document.getElementById('defs-footer').hidden = !hasText;
   document.getElementById('defs-empty').hidden = hasText;
   list.hidden = !hasText || defsView !== 'list';
   extractedText.classList.toggle('visible', hasText && defsView === 'text');
@@ -891,6 +900,8 @@ function wordIndexAt(cells, pos) {
 }
 
 function updateActiveDefinition() {
+  syncSelectedClue();
+  refreshHintBox();
   const list = document.getElementById('definitions-list');
   list.querySelectorAll('.def-entry.active').forEach(el => el.classList.remove('active'));
   list.querySelectorAll('.def-clue.active').forEach(el => el.classList.remove('active'));
@@ -903,7 +914,7 @@ function updateActiveDefinition() {
   entry.classList.add('active');
 
   const line = lineCells(mode, mode === 'row' ? currentRow : currentCol);
-  const word = wordIndexAt(line, mode === 'row' ? currentCol : currentRow);
+  const word = targetWordIndex(kind, index, line, mode === 'row' ? currentCol : currentRow);
   if (word >= 0) entry.querySelectorAll('.def-clue')[word]?.classList.add('active');
 
   // Scroll only the list (scrollIntoView could also shift the whole page)
@@ -1076,4 +1087,243 @@ function fitGrid() {
   const { byHeight, byWidth } = gridCellLimits();
   const cell = Math.floor(Math.max(MIN_CELL, Math.min(MAX_CELL, byHeight, byWidth)));
   document.documentElement.style.setProperty('--cell', `${cell}px`);
+}
+
+// ===== Hints =====
+// 💡 asks a local helper (hint-server.py → `claude -p`) for candidate answers
+// to the clue of the word under the cursor. Each click goes one level deeper:
+// 1 = a nudge, 2 = the letter in the cursor's cell, 3 = the full answer.
+// Candidates are filtered against the letters already in the grid; nothing is
+// ever written into the grid.
+const HINT_URL = 'http://127.0.0.1:8765/hint';
+let hint = null; // { key, level, clue, pattern, exact, nudge, candidates, loading }
+
+function setupHints() {
+  document.getElementById('hint-btn').addEventListener('click', () => {
+    requestHint();
+    refocusGrid();
+  });
+}
+
+// ----- Hint target -----
+// The clue a hint is about: one the user clicked in the list (selectedClue),
+// or else the word under the cursor. The clicked clue stays selected while
+// the cursor stays in its row/column.
+let selectedClue = null; // { kind: 'row'|'col', index, word }
+
+function selectClue(kind, index, word) {
+  selectedClue = { kind, index, word };
+  mode = kind;
+  updateModeIndicator();
+  // Jump to the word's first cell if its position is known, else the line start
+  const cells = lineCells(kind, index);
+  const runs = wordRuns(cells);
+  const clues = (kind === 'row' ? parsedDefs.rows : parsedDefs.cols)[index]?.clues || [];
+  const start = runs.length === clues.length && runs[word] ? runs[word].start : 0;
+  if (kind === 'row') focusCell(index, start);
+  else focusCell(start, index);
+}
+
+// Drop the selection when the cursor leaves its line, or (once positions are
+// known) moves onto a different word.
+function syncSelectedClue() {
+  if (!selectedClue) return;
+  const kind = mode === 'row' ? 'row' : 'col';
+  const index = kind === 'row' ? currentRow : currentCol;
+  if (selectedClue.kind !== kind || selectedClue.index !== index) {
+    selectedClue = null;
+    return;
+  }
+  const cells = lineCells(kind, index);
+  const runs = wordRuns(cells);
+  const clues = (kind === 'row' ? parsedDefs?.rows : parsedDefs?.cols)?.[index]?.clues || [];
+  if (runs.length === clues.length) {
+    const cursorWord = wordIndexAt(cells, kind === 'row' ? currentCol : currentRow);
+    if (cursorWord >= 0 && cursorWord !== selectedClue.word) selectedClue = null;
+  }
+}
+
+function targetWordIndex(kind, index, cells, pos) {
+  if (selectedClue && selectedClue.kind === kind && selectedClue.index === index) {
+    return selectedClue.word;
+  }
+  return wordIndexAt(cells, pos);
+}
+
+// The hint target: its clue, and - only when its cells are certain - the
+// letter pattern ("_" = empty) and the cursor's offset in it.
+function currentWordContext() {
+  if (!parsedDefs) return { error: 'אין הגדרות — חלצו טקסט או טענו תשבץ.' };
+  const kind = mode === 'row' ? 'row' : 'col';
+  const lineIndex = kind === 'row' ? currentRow : currentCol;
+  const pos = kind === 'row' ? currentCol : currentRow;
+  const cells = lineCells(kind, lineIndex);
+  const runs = wordRuns(cells);
+  const entry = (kind === 'row' ? parsedDefs.rows : parsedDefs.cols)[lineIndex];
+
+  const wordIndex = targetWordIndex(kind, lineIndex, cells, pos);
+  if (wordIndex < 0) {
+    return { error: 'בחרו הגדרה ברשימה (לחיצה על ההגדרה), או הציבו את הסמן על מילה.' };
+  }
+  const clue = entry?.clues?.[wordIndex];
+  if (!clue) return { error: 'לא נמצאה הגדרה למילה זו.' };
+
+  // The word's cells are known only once every word end in the line is marked
+  const exact = runs.length === entry.clues.length;
+  let pattern = '';
+  let offset = null;
+  if (exact) {
+    const run = runs[wordIndex];
+    pattern = cells.slice(run.start, run.end).map(c => c.textContent || '_').join('');
+    if (pos >= run.start && pos < run.end) offset = pos - run.start;
+  }
+  return {
+    key: `${kind}:${lineIndex}:${wordIndex}:${clue}`,
+    label: entry.label, clue, pattern, exact, offset,
+  };
+}
+
+function normalizeHebrew(word) {
+  return [...word.replace(/[םןץףך]/g, ch => ({ ם: 'מ', ן: 'נ', ץ: 'צ', ף: 'פ', ך: 'כ' })[ch])]
+    .filter(ch => ch >= 'א' && ch <= 'ת').join('');
+}
+
+// Does a candidate fit the letters already in the grid? (pattern: "_" = empty)
+function fitsPattern(answer, pattern, exact) {
+  if (exact ? answer.length !== pattern.length : answer.length > pattern.length) return false;
+  for (let i = 0; i < answer.length; i++) {
+    if (pattern[i] !== '_' && answer[i] !== normalizeHebrew(pattern[i])) return false;
+  }
+  return true;
+}
+
+async function requestHint() {
+  const ctx = currentWordContext();
+  if (ctx.error) {
+    showHint({ text: ctx.error });
+    return;
+  }
+
+  // Same word as before → next level; otherwise start over
+  const sameWord = hint && hint.key === ctx.key;
+  const level = sameWord ? Math.min(3, hint.level + 1) : 1;
+  const needFetch = !sameWord || !hint.candidates
+    || (ctx.pattern && hint.pattern !== ctx.pattern
+        && !hint.candidates.some(c => fitsPattern(c.answer, ctx.pattern, ctx.exact)));
+
+  hint = { ...(sameWord ? hint : {}), ...ctx, level };
+  if (needFetch) {
+    hint.loading = true;
+    renderHint();
+    try {
+      const res = await fetch(HINT_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clue: ctx.clue, pattern: ctx.pattern, exact: ctx.exact }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      if (hint.key !== ctx.key) return; // cursor moved meanwhile
+      hint.nudge = data.nudge;
+      hint.candidates = data.candidates;
+      hint.fetchedPattern = ctx.pattern;
+    } catch (err) {
+      if (hint.key !== ctx.key) return;
+      hint.loading = false;
+      // Network error: helper not running, or the page was opened as a file
+      // (file:// pages have a "null" origin, which the helper refuses)
+      const offline = err instanceof TypeError;
+      const asFile = location.protocol === 'file:';
+      showHint({
+        title: `💡 ${ctx.label} · ${ctx.clue}`,
+        text: asFile
+          ? 'הדף נפתח כקובץ, ולכן אינו יכול לבקש רמזים.\nהפעילו python3 hint-server.py ופתחו את:\nhttp://127.0.0.1:8765'
+          : offline
+            ? 'עוזר הרמזים לא פועל. הפעילו במחשב זה (מתיקיית הפרויקט):\npython3 hint-server.py'
+            : `שגיאה בקבלת רמז: ${err.message}`,
+        error: true,
+      });
+      hint = null;
+      return;
+    }
+    hint.loading = false;
+  }
+  renderHint();
+}
+
+function renderHint() {
+  if (!hint) return;
+  const title = `💡 ${hint.label} · ${hint.clue}`;
+  if (hint.loading) {
+    showHint({ title, text: '⏳ חושב… (כ-10 שניות)' });
+    return;
+  }
+  // Filter by the grid's letters only when the word's cells are certain
+  const fitting = hint.pattern
+    ? hint.candidates.filter(c => fitsPattern(c.answer, hint.pattern, hint.exact))
+    : hint.candidates;
+  const best = fitting[0];
+  const lengthNote = hint.pattern ? ''
+    : '\n(מיקום המילה עוד לא ידוע — הרמז לפי ההגדרה בלבד. כשכל סופי המילים בשורה מסומנים, גם האותיות בתשבץ נלקחות בחשבון.)';
+  let text;
+  if (hint.level === 1) {
+    text = hint.nudge || 'אין רמז מילולי.';
+    if (!best) text += '\n⚠️ אין תשובה שמתאימה לאותיות שכבר בתשבץ.';
+  } else if (!best) {
+    text = '⚠️ אין תשובה בטוחה שמתאימה לאותיות שכבר בתשבץ.';
+  } else if (hint.level === 2) {
+    if (hint.offset === null || hint.offset === undefined) {
+      text = `האות הראשונה: ${best.answer[0]} · אורך: ${best.answer.length} אותיות`;
+    } else {
+      const letter = best.answer[hint.offset];
+      text = letter
+        ? `האות בתא הסמן: ${letter}`
+        : 'לפי התשובה המשוערת, המילה מסתיימת לפני תא הסמן.';
+    }
+    if (best.confidence !== 'high') text += ' (ביטחון נמוך)';
+  } else {
+    const conf = { high: 'ביטחון גבוה', medium: 'ביטחון בינוני', low: 'ביטחון נמוך' }[best.confidence] || '';
+    text = `התשובה: ${best.answer} (${conf})`;
+    const others = fitting.slice(1, 4).map(c => c.answer);
+    if (others.length) text += `\nאפשרויות נוספות: ${others.join(', ')}`;
+  }
+  const levels = hint.level < 3 ? `\nלחיצה נוספת על 💡 = רמז חזק יותר (${hint.level}/3)` : '';
+  showHint({ title, text: text + lengthNote + levels });
+}
+
+function showHint({ title = '', text, error = false }) {
+  const box = document.getElementById('hint-box');
+  box.replaceChildren();
+  if (title) {
+    const t = document.createElement('div');
+    t.className = 'hint-title';
+    t.textContent = title;
+    box.appendChild(t);
+  }
+  const body = document.createElement('div');
+  body.className = 'hint-text';
+  body.textContent = text;
+  box.appendChild(body);
+  box.classList.toggle('error', error);
+  box.hidden = false;
+}
+
+// Hide the hint when the cursor leaves its word; refresh it when letters change
+function refreshHintBox() {
+  const box = document.getElementById('hint-box');
+  if (!box || box.hidden) return;
+  if (!hint) {
+    box.hidden = true;
+    return;
+  }
+  const ctx = currentWordContext();
+  if (ctx.error || ctx.key !== hint.key) {
+    box.hidden = true;
+    hint = null;
+    return;
+  }
+  if (!hint.loading && (ctx.pattern !== hint.pattern || ctx.offset !== hint.offset)) {
+    Object.assign(hint, { pattern: ctx.pattern, exact: ctx.exact, offset: ctx.offset });
+    renderHint();
+  }
 }

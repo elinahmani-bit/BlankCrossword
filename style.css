@@ -514,13 +514,59 @@ body.resizing iframe {
 }
 
 /* ===== Definitions List ===== */
-.defs-tabs {
+.defs-footer {
   display: flex;
   gap: 8px;
   flex-shrink: 0;
 }
 
-.defs-tabs[hidden],
+.defs-footer[hidden],
+.hint-box[hidden] {
+  display: none;
+}
+
+.defs-tabs {
+  display: flex;
+  gap: 8px;
+  flex: 2 1 0;
+  min-width: 0;
+}
+
+.hint-btn {
+  flex: 1 1 0;
+  color: #8a4b00;
+  border-color: #f0a030;
+  background: #fff8e1;
+}
+
+.hint-btn:hover {
+  background: #ffecb3;
+}
+
+.hint-box {
+  flex-shrink: 0;
+  max-height: 30%;
+  overflow-y: auto;
+  padding: 10px 14px;
+  background: #fffdf5;
+  border: 2px solid #f0c060;
+  border-radius: 10px;
+  font-size: 15px;
+  line-height: 1.6;
+  white-space: pre-line;
+}
+
+.hint-box.error {
+  border-color: #e57373;
+  background: #fff5f5;
+}
+
+.hint-title {
+  font-weight: 700;
+  color: #8a4b00;
+  margin-bottom: 2px;
+}
+
 .definitions-list[hidden] {
   display: none;
 }
