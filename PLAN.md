@@ -114,10 +114,19 @@ How it works:
 Running the helper (on each PC that should give hints; requires Claude Code installed and logged in):
 
 ```bash
-python3 hint-server.py        # leave it running, then open http://127.0.0.1:8765
+./startHint.sh                # easiest: starts the helper and opens the app
+./startHint.sh --no-browser   # starts the helper only (open the app yourself when needed)
+python3 hint-server.py        # or by hand: leave it running, then open http://127.0.0.1:8765
 ```
 
-The helper also **serves the app** at that address. Use it instead of double-clicking `index.html`: a page opened as a file has a `null` origin, which the helper refuses (sandboxed frames on any website share that origin, so allowing it would let any site use the helper). The GitHub Pages site can also use the helper while it runs. Note that remembered settings (save folder, column widths) are per address, so they are set once for each.
+What `startHint.sh` does:
+1. If the helper is already running (it answers `/health`), it just opens http://127.0.0.1:8765 in the browser (with `--no-browser`: it only says so).
+2. Otherwise it opens that address after a second (skipped with `--no-browser`) and runs `hint-server.py` in the foreground, so Ctrl+C (or closing the terminal) stops the helper.
+
+Which version of the app runs:
+- **http://127.0.0.1:8765 is the local copy**: the helper serves `index.html`, `app.js`, `definitions.js` and `style.css` from its own folder (this repo, uncached). Local edits show up on a plain reload, even before they are committed; checking out another commit serves that version. Use this address instead of double-clicking `index.html`: a page opened as a file has a `null` origin, which the helper refuses (sandboxed frames on any website share that origin, so allowing it would let any site use the helper).
+- **https://elinahmani-bit.github.io/BlankCrossword/ is the pushed version.** It can use the helper too, while the helper runs on the same PC.
+- The browser keeps remembered settings (save folder, column widths) per address, so they are set once for each.
 
 Security: the helper listens on 127.0.0.1 only, accepts requests only from the app's origins (`https://elinahmani-bit.github.io`, `http://localhost:8000`; more via `HINT_ORIGINS`), accepts only a validated clue + pattern (never a free-form prompt), and runs Claude with no tools and no saved session. Chrome may ask once to allow the page to access devices on the local network.
 
