@@ -638,21 +638,82 @@ async function openLoadDialog() {
 }
 
 // ----- Serialization -----
-function serializeState() {
-  const extractedText = document.getElementById('extracted-text');
+// File format v2:
+// {
+//   version: 2,
+//   horizontal: [{ label: "א", words: [{ clue, answer, cells: "2-6" }] }],
+//   vertical:   [{ label: "1", words: [{ clue, answer, cells: "ב-ה" }] }],
+//   grid: [".שמוני.אסהי.", ...],   // one string per row, column 1 first
+//   definitions: "<raw OCR text>"
+// }
+// Answers are in Hebrew reading order: a row's word starts at its rightmost
+// cell, a column's at its top cell. In answers and grid rows, "_" is an empty
+// cell; in grid rows "." is an end-of-word (black) cell. The grid is the
+// source of truth on load (answers alone can't place every cell); the word
+// lists are derived from it for reading. v1 files ({ definitions, grid:
+// [[cell, ...], ...] }) still load.
+const EMPTY_CHAR = '_';
+const BLACK_CHAR = '.';
 
-  const gridData = [];
-  for (let r = 0; r < ROWS; r++) {
-    gridData[r] = [];
-    for (let c = 0; c < COLS; c++) {
-      const cell = grid[r][c];
-      gridData[r][c] = cell.classList.contains('black') ? '.' : (cell.textContent || '');
+function cellChar(cell) {
+  if (cell.classList.contains('black')) return BLACK_CHAR;
+  return cell.textContent || EMPTY_CHAR;
+}
+
+function lineCells(kind, index) {
+  return kind === 'row' ? grid[index] : grid.map(row => row[index]);
+}
+
+// Words = runs of 2+ non-black cells, in reading order: [{ start, end }]
+// (`end` exclusive)
+function wordRuns(cells) {
+  const runs = [];
+  let start = 0;
+  for (let i = 0; i <= cells.length; i++) {
+    if (i === cells.length || cells[i].classList.contains('black')) {
+      if (i - start > 1) runs.push({ start, end: i });
+      start = i + 1;
     }
   }
+  return runs;
+}
+
+// Pair each word of a row/column with its clue (k-th word ↔ k-th clue).
+// Unmatched clues get an empty answer; unmatched words an empty clue.
+function buildWordEntries(kind, entries) {
+  const count = kind === 'row' ? ROWS : COLS;
+  const posLabel = (i) => (kind === 'row' ? String(i + 1) : HEBREW_LABELS[i]);
+  const lineLabel = (i) => (kind === 'row' ? HEBREW_LABELS[i] : String(i + 1));
+
+  const result = [];
+  for (let i = 0; i < count; i++) {
+    const cells = lineCells(kind, i);
+    const runs = wordRuns(cells);
+    const clues = entries?.[i]?.clues || [];
+    const words = [];
+    for (let k = 0; k < Math.max(runs.length, clues.length); k++) {
+      const run = runs[k];
+      words.push({
+        clue: clues[k] || '',
+        answer: run ? cells.slice(run.start, run.end).map(cellChar).join('') : '',
+        cells: run ? `${posLabel(run.start)}-${posLabel(run.end - 1)}` : '',
+      });
+    }
+    result.push({ label: lineLabel(i), words });
+  }
+  return result;
+}
+
+function serializeState() {
+  const text = document.getElementById('extracted-text').textContent || '';
+  const parsed = text.trim() ? parseDefinitions(text) : null;
 
   return JSON.stringify({
-    definitions: extractedText.textContent || '',
-    grid: gridData,
+    version: 2,
+    horizontal: buildWordEntries('row', parsed?.rows),
+    vertical: buildWordEntries('col', parsed?.cols),
+    grid: grid.map(row => row.map(cellChar).join('')),
+    definitions: text,
   }, null, 2);
 }
 
@@ -678,9 +739,12 @@ function restoreState(data) {
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
         const cell = grid[r][c];
-        const value = data.grid[r]?.[c] || '';
+        // v2 rows are strings ("_" = empty), v1 rows are arrays ("" = empty)
+        const row = data.grid[r];
+        let value = (typeof row === 'string' ? [...row][c] : row?.[c]) || '';
+        if (value === EMPTY_CHAR) value = '';
         cell.classList.remove('black');
-        if (value === '.') {
+        if (value === BLACK_CHAR) {
           cell.textContent = '';
           cell.classList.add('black');
         } else {
@@ -823,17 +887,7 @@ function renderDefinitionsList() {
 // Index of the word (run of 2+ non-black cells) containing position `pos`
 // in a line of cells, or -1 if the cursor is on a black cell or a 1-cell run.
 function wordIndexAt(cells, pos) {
-  let index = 0;
-  let start = 0;
-  for (let i = 0; i <= cells.length; i++) {
-    if (i === cells.length || cells[i].classList.contains('black')) {
-      const len = i - start;
-      if (pos >= start && pos < i) return len > 1 ? index : -1;
-      if (len > 1) index++;
-      start = i + 1;
-    }
-  }
-  return -1;
+  return wordRuns(cells).findIndex(run => pos >= run.start && pos < run.end);
 }
 
 function updateActiveDefinition() {
@@ -848,9 +902,7 @@ function updateActiveDefinition() {
   if (!entry) return;
   entry.classList.add('active');
 
-  const line = mode === 'row'
-    ? grid[currentRow]
-    : grid.map(row => row[currentCol]);
+  const line = lineCells(mode, mode === 'row' ? currentRow : currentCol);
   const word = wordIndexAt(line, mode === 'row' ? currentCol : currentRow);
   if (word >= 0) entry.querySelectorAll('.def-clue')[word]?.classList.add('active');
 

@@ -98,13 +98,29 @@ The window is split into three side-by-side columns (RTL, right to left):
 
 ## Save / Load
 
-Puzzles are stored as JSON files (`{definitions, grid}`, `.` = end-of-word cell) in a folder the user chooses — intended to be a **locally synced cloud folder** such as `~/Insync/Crosswords`.
+Puzzles are stored as JSON files in a folder the user chooses — intended to be a **locally synced cloud folder** such as `~/Insync/Crosswords`.
 
 - **📁 תיקייה** — pick the folder (File System Access API). The handle is kept in IndexedDB, so it is remembered across sessions; Chrome may ask to re-confirm access once per session.
 - **💾 שמור** — dialog asking for a file name (defaults to the last used name, or today's date). Warns before overwriting.
 - **📂 טען** — lists the `.json` files in the folder, newest first; "ממיקום אחר…" opens any file.
 - Browsers without the API (Firefox, Safari) fall back to download / file upload.
 - Do **not** pick a GNOME Online Accounts (GVFS) mount: its rename semantics are unreliable and can rename unrelated files.
+
+### File format (version 2)
+
+```json
+{
+  "version": 2,
+  "horizontal": [{ "label": "א", "words": [{ "clue": "עיר בצרפת, ליד מון בלאן", "answer": "שמוני", "cells": "2-6" }] }],
+  "vertical":   [{ "label": "1", "words": [{ "clue": "כינוי לנילוס", "answer": "שחור", "cells": "ב-ה" }] }],
+  "grid": [".שמוני.אסהי.", "..."],
+  "definitions": "<raw OCR text>"
+}
+```
+
+- `horizontal` / `vertical` list each row (א–ל) / column (1–12) with its words: the k-th word (run of 2+ cells between end-of-word cells) is paired with the k-th clue. Answers are in Hebrew reading order — a row's word starts at its rightmost cell, a column's at its top cell. `cells` gives column numbers (rows) or row letters (columns). Unmatched clues get an empty answer; unmatched words an empty clue.
+- `grid` has one string per row, column 1 first (so it reads right-to-left like the board); `.` = end-of-word cell, `_` = empty cell.
+- On load, **`grid` and `definitions` are the source of truth**; the word lists are derived on save for reading. Version-1 files (`{ definitions, grid: [[cell, ...]] }`) still load.
 
 ## Deployment
 
