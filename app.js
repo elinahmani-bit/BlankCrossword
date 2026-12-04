@@ -1096,7 +1096,7 @@ function fitGrid() {
 // Candidates are filtered against the letters already in the grid; nothing is
 // ever written into the grid.
 const HINT_URL = 'http://127.0.0.1:8765/hint';
-let hint = null; // { key, level, clue, pattern, exact, nudge, candidates, loading }
+let hint = null; // { key, level, clue, pattern, anchor, offset, nudge, candidates, loading }
 
 function setupHints() {
   document.getElementById('hint-btn').addEventListener('click', () => {
@@ -1169,17 +1169,24 @@ function currentWordContext() {
   if (!clue) return { error: 'לא נמצאה הגדרה למילה זו.' };
 
   // The word's cells are known only once every word end in the line is marked
-  const exact = runs.length === entry.clues.length;
+  // (as many words as clues). Even then, a word touching the edge of the line
+  // may be shorter: the edge cells may be unmarked black cells - unless the
+  // edge cell already holds a letter. anchor = which ends are certain:
+  // 'both' (exact length), 'start' (first letter fixed), 'end', or 'none'.
   let pattern = '';
+  let anchor = 'both';
   let offset = null;
-  if (exact) {
+  if (runs.length === entry.clues.length) {
     const run = runs[wordIndex];
     pattern = cells.slice(run.start, run.end).map(c => c.textContent || '_').join('');
+    const startFixed = run.start > 0 || cells[0].textContent !== '';
+    const endFixed = run.end < cells.length || cells[cells.length - 1].textContent !== '';
+    anchor = startFixed ? (endFixed ? 'both' : 'start') : (endFixed ? 'end' : 'none');
     if (pos >= run.start && pos < run.end) offset = pos - run.start;
   }
   return {
     key: `${kind}:${lineIndex}:${wordIndex}:${clue}`,
-    label: entry.label, clue, pattern, exact, offset,
+    label: entry.label, clue, pattern, anchor, offset,
   };
 }
 
@@ -1188,13 +1195,30 @@ function normalizeHebrew(word) {
     .filter(ch => ch >= 'א' && ch <= 'ת').join('');
 }
 
-// Does a candidate fit the letters already in the grid? (pattern: "_" = empty)
-function fitsPattern(answer, pattern, exact) {
-  if (exact ? answer.length !== pattern.length : answer.length > pattern.length) return false;
-  for (let i = 0; i < answer.length; i++) {
-    if (pattern[i] !== '_' && answer[i] !== normalizeHebrew(pattern[i])) return false;
+// Where does a candidate fit in the word's cells (pattern: "_" = empty)?
+// Returns its start offset in the pattern, or -1 if it doesn't fit. Cells left
+// over at an open end (see anchor) would be black, so they must be empty.
+function placeAnswer(answer, pattern, anchor) {
+  const n = pattern.length;
+  const len = answer.length;
+  if (len > n || (anchor === 'both' && len !== n)) return -1;
+  const starts = anchor === 'both' || anchor === 'start' ? [0]
+    : anchor === 'end' ? [n - len]
+    : Array.from({ length: n - len + 1 }, (_, i) => i);
+  for (const o of starts) {
+    let ok = true;
+    for (let i = 0; i < n && ok; i++) {
+      const inWord = i >= o && i < o + len;
+      if (inWord) ok = pattern[i] === '_' || answer[i - o] === normalizeHebrew(pattern[i]);
+      else ok = pattern[i] === '_';
+    }
+    if (ok) return o;
   }
-  return true;
+  return -1;
+}
+
+function fitsPattern(answer, pattern, anchor) {
+  return placeAnswer(answer, pattern, anchor) >= 0;
 }
 
 async function requestHint() {
@@ -1209,7 +1233,7 @@ async function requestHint() {
   const level = sameWord ? Math.min(3, hint.level + 1) : 1;
   const needFetch = !sameWord || !hint.candidates
     || (ctx.pattern && hint.pattern !== ctx.pattern
-        && !hint.candidates.some(c => fitsPattern(c.answer, ctx.pattern, ctx.exact)));
+        && !hint.candidates.some(c => fitsPattern(c.answer, ctx.pattern, ctx.anchor)));
 
   hint = { ...(sameWord ? hint : {}), ...ctx, level };
   if (needFetch) {
@@ -1219,7 +1243,7 @@ async function requestHint() {
       const res = await fetch(HINT_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ clue: ctx.clue, pattern: ctx.pattern, exact: ctx.exact }),
+        body: JSON.stringify({ clue: ctx.clue, pattern: ctx.pattern, anchor: ctx.anchor }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || res.statusText);
@@ -1260,11 +1284,14 @@ function renderHint() {
   }
   // Filter by the grid's letters only when the word's cells are certain
   const fitting = hint.pattern
-    ? hint.candidates.filter(c => fitsPattern(c.answer, hint.pattern, hint.exact))
+    ? hint.candidates.filter(c => fitsPattern(c.answer, hint.pattern, hint.anchor))
     : hint.candidates;
   const best = fitting[0];
-  const lengthNote = hint.pattern ? ''
-    : '\n(מיקום המילה עוד לא ידוע — הרמז לפי ההגדרה בלבד. כשכל סופי המילים בשורה מסומנים, גם האותיות בתשבץ נלקחות בחשבון.)';
+  const lengthNote = !hint.pattern
+    ? '\n(מיקום המילה עוד לא ידוע — הרמז לפי ההגדרה בלבד. כשכל סופי המילים בשורה מסומנים, גם האותיות בתשבץ נלקחות בחשבון.)'
+    : hint.anchor !== 'both'
+      ? `\n(המילה נוגעת בקצה השורה, ולכן אורכה עד ${hint.pattern.length} אותיות — ייתכן שבקצה יש תאים שחורים.)`
+      : '';
   let text;
   if (hint.level === 1) {
     text = hint.nudge || 'אין רמז מילולי.';
@@ -1275,10 +1302,11 @@ function renderHint() {
     if (hint.offset === null || hint.offset === undefined) {
       text = `האות הראשונה: ${best.answer[0]} · אורך: ${best.answer.length} אותיות`;
     } else {
-      const letter = best.answer[hint.offset];
+      const start = placeAnswer(best.answer, hint.pattern, hint.anchor);
+      const letter = best.answer[hint.offset - start];
       text = letter
         ? `האות בתא הסמן: ${letter}`
-        : 'לפי התשובה המשוערת, המילה מסתיימת לפני תא הסמן.';
+        : 'לפי התשובה המשוערת, תא הסמן אינו חלק מהמילה (תא שחור).';
     }
     if (best.confidence !== 'high') text += ' (ביטחון נמוך)';
   } else {
@@ -1322,8 +1350,9 @@ function refreshHintBox() {
     hint = null;
     return;
   }
-  if (!hint.loading && (ctx.pattern !== hint.pattern || ctx.offset !== hint.offset)) {
-    Object.assign(hint, { pattern: ctx.pattern, exact: ctx.exact, offset: ctx.offset });
+  if (!hint.loading && (ctx.pattern !== hint.pattern || ctx.anchor !== hint.anchor
+      || ctx.offset !== hint.offset)) {
+    Object.assign(hint, { pattern: ctx.pattern, anchor: ctx.anchor, offset: ctx.offset });
     renderHint();
   }
 }

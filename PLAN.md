@@ -104,12 +104,13 @@ A **💡 רמז** button (bottom of the definitions column) gives a hint for the
 2. **Letter** — the letter of the cell under the cursor; if the word's position isn't known yet, its first letter and length.
 3. **Answer** — the full answer with its confidence, plus alternatives.
 
-The word's cells are treated as known only when **every word end in the line is marked** (as many words as clues). Until then the hint uses the clue alone — the cells between the cursor and some black cell are not assumed to be the word.
+The word's cells are treated as known only when **every word end in the line is marked** (as many words as clues). Until then the hint uses the clue alone — the cells between the cursor and some black cell are not assumed to be the word. Even then, a word that **touches the edge of the line** may be shorter, since the edge cells may be black cells nobody has marked yet. The length is "up to N" unless a letter is already typed in the edge cell. The app sends which end is certain (`anchor`: `both`, `start`, `end` or `none`), and the AI and the candidate filter both use it.
 
 How it works:
 - The app sends the clue and, when the word's cells are known, its **letter pattern** (letters already entered, `_` for empty; empty = unknown) to a **local helper**, `hint-server.py`, which runs `claude -p` (Claude Code, non-interactive, using this PC's Claude Code login) with no tools and a fixed JSON output schema. It returns up to 8 ranked candidates and a nudge.
-- When the pattern is known, the app keeps only candidates that **fit the letters already in the grid** and the exact length. If none fits, it asks again with the new letters, and says so if still nothing fits.
+- When the pattern is known, the app keeps only candidates that **fit the letters already in the grid** and the length (exact, or "up to N" at a line edge, where any cut-off cells must be empty). If none fits, it asks again with the new letters, and says so if still nothing fits.
 - One Claude call per word (~5–10 s, ≈2¢); further levels and repeated requests are instant (cached).
+- The helper's console prints each prompt sent (the per-word message; the fixed instructions are `SYSTEM_PROMPT` in `hint-server.py`) and the candidates returned, for research.
 
 Running the helper (on each PC that should give hints; requires Claude Code installed and logged in):
 

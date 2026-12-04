@@ -66,9 +66,11 @@ Answer conventions of these puzzles:
 
 You get a clue and, when known, a letter pattern of the cells the word occupies, where "_"
 is an unknown letter. If the length is marked exact, every candidate must have
-exactly that length and match every given letter. If not exact, the word starts
-at the first cell and may be shorter than the pattern; given letters still
-must match. If the pattern is unknown, the length is unknown too: give the
+exactly that length and match every given letter. Otherwise the word may be
+shorter than the pattern (the leftover cells are black, so they never hold a
+given letter): "starts at the first cell" fixes its first letter, "ends at the
+last cell" fixes its last letter, "anywhere" fixes neither; given letters inside
+the word must still match. If the pattern is unknown, the length is unknown too: give the
 most likely answers of any length (2-12 letters).
 
 Return up to 8 candidate answers ranked best first, each with a confidence,
@@ -106,15 +108,28 @@ def normalize(word):
     return ''.join(ch for ch in word if 'א' <= ch <= 'ת')
 
 
-def ask_claude(clue, pattern, exact):
+ANCHORS = ('both', 'start', 'end', 'none')
+
+
+def user_prompt(clue, pattern, anchor):
+    """The per-request message sent to Claude (the system prompt is fixed)."""
+    if not pattern:
+        return f'Clue: "{clue}"\nPattern: unknown (length and letters unknown)'
+    n = len(pattern)
+    note = {
+        'both': f'length {n}, exact',
+        'start': f'up to {n} letters: starts at the first cell, may end early',
+        'end': f'up to {n} letters: ends at the last cell, may start late',
+        'none': f'up to {n} letters, anywhere within these cells',
+    }[anchor]
+    return f'Clue: "{clue}"\nPattern: {pattern} ({note})'
+
+
+def ask_claude(clue, pattern, anchor):
     claude = shutil.which('claude')
     if not claude:
         raise RuntimeError('claude command not found')
-    if not pattern:
-        user = f'Clue: "{clue}"\nPattern: unknown (length and letters unknown)'
-    else:
-        length_note = f'length {len(pattern)}, exact' if exact else f'up to {len(pattern)} letters, not exact'
-        user = f'Clue: "{clue}"\nPattern: {pattern} ({length_note})'
+    user = user_prompt(clue, pattern, anchor)
     proc = subprocess.run(
         [claude, '-p', '--model', MODEL, '--tools', '', '--no-session-persistence',
          '--output-format', 'json', '--system-prompt', SYSTEM_PROMPT,
@@ -206,22 +221,30 @@ class Handler(BaseHTTPRequestHandler):
             req = json.loads(self.rfile.read(length))
             clue = str(req['clue']).strip()
             pattern = str(req['pattern']).translate(FINALS)
-            exact = bool(req.get('exact'))
+            anchor = req.get('anchor') or ('both' if req.get('exact') else 'start')
         except (ValueError, KeyError, TypeError):
             self._send(400, {'error': 'bad request'}, origin)
             return
-        if not (1 <= len(clue) <= 200) or (pattern and not PATTERN_RE.match(pattern)):
+        if (not (1 <= len(clue) <= 200) or (pattern and not PATTERN_RE.match(pattern))
+                or anchor not in ANCHORS):
             self._send(400, {'error': 'bad clue or pattern'}, origin)
             return
 
-        key = (clue, pattern, exact)
+        key = (clue, pattern, anchor)
+        # Show what is asked (research log); the system prompt is SYSTEM_PROMPT above
+        prompt = user_prompt(clue, pattern, anchor).replace('\n', '\n    ')
+        if 'anchor' not in req:
+            prompt += '\n    (request from an older app version - reload the page / push the update)'
+        prompt += f'\n    (from {origin})'
         with _cache_lock:
             cached = _cache.get(key)
         if cached:
+            print(f'--- prompt (cached, no new call):\n    {prompt}', file=sys.stderr)
             self._send(200, {**cached, 'cached': True}, origin)
             return
+        print(f'--- prompt:\n    {prompt}', file=sys.stderr)
         try:
-            result = ask_claude(clue, pattern, exact)
+            result = ask_claude(clue, pattern, anchor)
         except subprocess.TimeoutExpired:
             self._send(504, {'error': 'claude timed out'}, origin)
             return
