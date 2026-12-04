@@ -1096,7 +1096,7 @@ function fitGrid() {
 // Candidates are filtered against the letters already in the grid; nothing is
 // ever written into the grid.
 const HINT_URL = 'http://127.0.0.1:8765/hint';
-let hint = null; // { key, level, clue, pattern, anchor, offset, nudge, candidates, loading }
+let hint = null; // { key, level, clue, pattern, placements, lengths, anchor, offset, nudge, candidates, loading }
 
 function setupHints() {
   document.getElementById('hint-btn').addEventListener('click', () => {
@@ -1168,26 +1168,113 @@ function currentWordContext() {
   const clue = entry?.clues?.[wordIndex];
   if (!clue) return { error: 'לא נמצאה הגדרה למילה זו.' };
 
-  // The word's cells are known only once every word end in the line is marked
-  // (as many words as clues). Even then, a word touching the edge of the line
-  // may be shorter: the edge cells may be unmarked black cells - unless the
-  // edge cell already holds a letter. anchor = which ends are certain:
-  // 'both' (exact length), 'start' (first letter fixed), 'end', or 'none'.
+  // Which run of non-black cells holds the word? Certain once every word end
+  // in the line is marked (as many runs as clues). Before that, only the
+  // first clue (in the first run, which may hold more words after it) and
+  // the last clue (in the last run) are known. Even in its run, a word may
+  // not fill every cell: see wordPlacements.
   let pattern = '';
+  let placements = [];
   let anchor = 'both';
   let offset = null;
-  if (runs.length === entry.clues.length) {
-    const run = runs[wordIndex];
-    pattern = cells.slice(run.start, run.end).map(c => c.textContent || '_').join('');
-    const startFixed = run.start > 0 || cells[0].textContent !== '';
-    const endFixed = run.end < cells.length || cells[cells.length - 1].textContent !== '';
-    anchor = startFixed ? (endFixed ? 'both' : 'start') : (endFixed ? 'end' : 'none');
-    if (pos >= run.start && pos < run.end) offset = pos - run.start;
+  const last = entry.clues.length - 1;
+  let run = null;
+  let inner = {};
+  if (runs.length === entry.clues.length) run = runs[wordIndex];
+  else if (runs.length && runs.length < entry.clues.length) {
+    // Words not yet separated. They share this run for sure only when the
+    // line has a single run; otherwise they may be in any run.
+    const extra = runs.length === 1 ? entry.clues.length - 1 : 0;
+    if (wordIndex === 0) { run = runs[0]; inner = { end: true, extra }; }
+    else if (wordIndex === last) { run = runs[runs.length - 1]; inner = { start: true, extra }; }
   }
+  if (run) {
+    const all = wordPlacements(kind, lineIndex, cells, run, inner);
+    if (all.length) {
+      // Trim the cells no placement uses (they must be black / lone letters)
+      const from = Math.min(...all.map(p => p.start));
+      const to = Math.max(...all.map(p => p.start + p.len));
+      pattern = cells.slice(run.start + from, run.start + to).map(c => c.textContent || '_').join('');
+      placements = all.map(p => ({ start: p.start - from, len: p.len }));
+      const startFixed = placements.every(p => p.start === 0);
+      const endFixed = placements.every(p => p.start + p.len === pattern.length);
+      anchor = startFixed ? (endFixed ? 'both' : 'start') : (endFixed ? 'end' : 'none');
+      if (pos >= run.start && pos < run.end) offset = pos - run.start - from;
+    }
+  }
+  const lengths = [...new Set(placements.map(p => p.len))].sort((a, b) => a - b);
   return {
     key: `${kind}:${lineIndex}:${wordIndex}:${clue}`,
-    label: entry.label, clue, pattern, anchor, offset,
+    label: entry.label, clue, pattern, placements, lengths, anchor, offset,
   };
+}
+
+// Where can the word lie within its run of non-black cells? A run that ends
+// at a marked black cell has that end fixed; at the edge of the grid the
+// word may stop short, leaving cells that must follow the puzzle's rules:
+// - no two black cells are adjacent (in either direction), so the leftover
+//   cells alternate black / letter, starting with black next to the word;
+// - a leftover black cell holds no letter, has no black crossing neighbor,
+//   and doesn't box in a crossing neighbor (a letter needs a word);
+// - a leftover letter stands alone in this line, so it must belong to a
+//   crossing word: not black (or the border) on both crossing sides.
+// inner.start / inner.end: the run may hold other words before / after this
+// one, so the word may also stop at a cell that can be black (empty, no
+// black crossing neighbor). If inner.extra other words surely share the run,
+// it must stop early enough to leave room for them: a black cell plus at
+// least 2 letters each.
+// Returns [{ start, len }] relative to run.start; a word has >= 2 letters.
+function wordPlacements(kind, lineIndex, cells, run, inner = {}) {
+  const at = (r, c) => grid[r]?.[c] || null;
+  const pos = (p) => (kind === 'row' ? [lineIndex, p] : [p, lineIndex]);
+  const crossingPos = (p) => {
+    const [r, c] = pos(p);
+    return kind === 'row' ? [[r - 1, c], [r + 1, c]] : [[r, c - 1], [r, c + 1]];
+  };
+  const crossing = (p) => crossingPos(p).map(([r, c]) => at(r, c));
+  const isBlack = (cell) => !!cell && cell.classList.contains('black');
+  const blackOrBorder = (r, c) => !at(r, c) || isBlack(at(r, c));
+  // Would the letter at (r, c) be boxed in (black / border on all four
+  // sides) if (br, bc) became black? Then it would belong to no word.
+  const boxedBy = (r, c, br, bc) => [[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]]
+    .every(([y, x]) => (y === br && x === bc) || blackOrBorder(y, x));
+  const leftoverOk = (p, black) => {
+    const [a, b] = crossing(p);
+    if (black) {
+      const [r, c] = pos(p);
+      return cells[p].textContent === '' && !isBlack(a) && !isBlack(b)
+        && !crossingPos(p).some(([y, x]) => at(y, x) && boxedBy(y, x, r, c));
+    }
+    return (a && !isBlack(a)) || (b && !isBlack(b));
+  };
+  // Cells [from, to) left over beside a word; nextToWord = the cell touching it
+  const sideOk = (from, to, nextToWord) => {
+    for (let p = from; p < to; p++) {
+      if (!leftoverOk(p, Math.abs(p - nextToWord) % 2 === 0)) return false;
+    }
+    return true;
+  };
+  const startFixed = run.start > 0;
+  const endFixed = run.end < cells.length;
+  const room = 3 * (inner.extra || 0);
+  const startOk = (s) => {
+    if (inner.start) return s === run.start ? room === 0 : s - run.start >= room && leftoverOk(s - 1, true);
+    if (s === run.start) return true;
+    return !startFixed && sideOk(run.start, s, s - 1);
+  };
+  const endOk = (e) => {
+    if (inner.end) return e === run.end ? room === 0 : run.end - e >= room && leftoverOk(e, true);
+    if (e === run.end) return true;
+    return !endFixed && sideOk(e, run.end, e);
+  };
+  const out = [];
+  for (let s = run.start; s <= run.end - 2; s++) {
+    if (!startOk(s)) continue;
+    for (let e = s + 2; e <= run.end; e++) {
+      if (endOk(e)) out.push({ start: s - run.start, len: e - s });
+    }
+  }
+  return out;
 }
 
 function normalizeHebrew(word) {
@@ -1195,30 +1282,39 @@ function normalizeHebrew(word) {
     .filter(ch => ch >= 'א' && ch <= 'ת').join('');
 }
 
-// Where does a candidate fit in the word's cells (pattern: "_" = empty)?
-// Returns its start offset in the pattern, or -1 if it doesn't fit. Cells left
-// over at an open end (see anchor) would be black, so they must be empty.
-function placeAnswer(answer, pattern, anchor) {
-  const n = pattern.length;
-  const len = answer.length;
-  if (len > n || (anchor === 'both' && len !== n)) return -1;
-  const starts = anchor === 'both' || anchor === 'start' ? [0]
-    : anchor === 'end' ? [n - len]
-    : Array.from({ length: n - len + 1 }, (_, i) => i);
-  for (const o of starts) {
+// Where can a candidate lie? w = { pattern ("_" = empty), placements }.
+// Returns the start offsets (in the pattern) of the placements it fits.
+function answerStarts(answer, w) {
+  const starts = [];
+  for (const { start, len } of w.placements) {
+    if (len !== answer.length) continue;
     let ok = true;
-    for (let i = 0; i < n && ok; i++) {
-      const inWord = i >= o && i < o + len;
-      if (inWord) ok = pattern[i] === '_' || answer[i - o] === normalizeHebrew(pattern[i]);
-      else ok = pattern[i] === '_';
+    for (let i = 0; i < len && ok; i++) {
+      const ch = w.pattern[start + i];
+      ok = ch === '_' || answer[i] === normalizeHebrew(ch);
     }
-    if (ok) return o;
+    if (ok) starts.push(start);
   }
-  return -1;
+  return starts;
 }
 
-function fitsPattern(answer, pattern, anchor) {
-  return placeAnswer(answer, pattern, anchor) >= 0;
+function placeAnswer(answer, w) {
+  return answerStarts(answer, w)[0] ?? -1;
+}
+
+// [2, 3, 4, 6] -> "2–4 / 6"
+function sayLengths(lengths) {
+  const groups = [];
+  for (const n of lengths) {
+    const g = groups[groups.length - 1];
+    if (g && n === g[1] + 1) g[1] = n;
+    else groups.push([n, n]);
+  }
+  return groups.map(([a, z]) => (a === z ? `${a}` : `${a}–${z}`)).join(' / ');
+}
+
+function fitsPattern(answer, w) {
+  return placeAnswer(answer, w) >= 0;
 }
 
 async function requestHint() {
@@ -1232,8 +1328,9 @@ async function requestHint() {
   const sameWord = hint && hint.key === ctx.key;
   const level = sameWord ? Math.min(3, hint.level + 1) : 1;
   const needFetch = !sameWord || !hint.candidates
-    || (ctx.pattern && hint.pattern !== ctx.pattern
-        && !hint.candidates.some(c => fitsPattern(c.answer, ctx.pattern, ctx.anchor)));
+    || (ctx.pattern
+        && (hint.pattern !== ctx.pattern || JSON.stringify(hint.placements) !== JSON.stringify(ctx.placements))
+        && !hint.candidates.some(c => fitsPattern(c.answer, ctx)));
 
   hint = { ...(sameWord ? hint : {}), ...ctx, level };
   if (needFetch) {
@@ -1243,7 +1340,9 @@ async function requestHint() {
       const res = await fetch(HINT_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ clue: ctx.clue, pattern: ctx.pattern, anchor: ctx.anchor }),
+        body: JSON.stringify({
+          clue: ctx.clue, pattern: ctx.pattern, anchor: ctx.anchor, lengths: ctx.lengths,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || res.statusText);
@@ -1284,13 +1383,13 @@ function renderHint() {
   }
   // Filter by the grid's letters only when the word's cells are certain
   const fitting = hint.pattern
-    ? hint.candidates.filter(c => fitsPattern(c.answer, hint.pattern, hint.anchor))
+    ? hint.candidates.filter(c => fitsPattern(c.answer, hint))
     : hint.candidates;
   const best = fitting[0];
   const lengthNote = !hint.pattern
     ? '\n(מיקום המילה עוד לא ידוע — הרמז לפי ההגדרה בלבד. כשכל סופי המילים בשורה מסומנים, גם האותיות בתשבץ נלקחות בחשבון.)'
     : hint.anchor !== 'both'
-      ? `\n(המילה נוגעת בקצה השורה, ולכן אורכה עד ${hint.pattern.length} אותיות — ייתכן שבקצה יש תאים שחורים.)`
+      ? `\n(אורך אפשרי: ${sayLengths(hint.lengths)} אותיות — לא כל התאים השחורים סביב המילה מסומנים.)`
       : '';
   let text;
   if (hint.level === 1) {
@@ -1299,15 +1398,14 @@ function renderHint() {
   } else if (!best) {
     text = '⚠️ אין תשובה בטוחה שמתאימה לאותיות שכבר בתשבץ.';
   } else if (hint.level === 2) {
-    if (hint.offset === null || hint.offset === undefined) {
-      text = `האות הראשונה: ${best.answer[0]} · אורך: ${best.answer.length} אותיות`;
-    } else {
-      const start = placeAnswer(best.answer, hint.pattern, hint.anchor);
-      const letter = best.answer[hint.offset - start];
-      text = letter
-        ? `האות בתא הסמן: ${letter}`
-        : 'לפי התשובה המשוערת, תא הסמן אינו חלק מהמילה (תא שחור).';
-    }
+    // The cursor's letter, if the answer's position puts one there for sure;
+    // otherwise (cursor outside the word, or the word could lie in several
+    // places) the first letter and the length
+    const letters = hint.offset === null || hint.offset === undefined ? []
+      : [...new Set(answerStarts(best.answer, hint).map(st => best.answer[hint.offset - st]))];
+    text = letters.length === 1 && letters[0]
+      ? `האות בתא הסמן: ${letters[0]}`
+      : `האות הראשונה: ${best.answer[0]} · אורך: ${best.answer.length} אותיות`;
     if (best.confidence !== 'high') text += ' (ביטחון נמוך)';
   } else {
     const conf = { high: 'ביטחון גבוה', medium: 'ביטחון בינוני', low: 'ביטחון נמוך' }[best.confidence] || '';
@@ -1350,9 +1448,12 @@ function refreshHintBox() {
     hint = null;
     return;
   }
-  if (!hint.loading && (ctx.pattern !== hint.pattern || ctx.anchor !== hint.anchor
-      || ctx.offset !== hint.offset)) {
-    Object.assign(hint, { pattern: ctx.pattern, anchor: ctx.anchor, offset: ctx.offset });
+  const shape = (w) => `${w.pattern}|${JSON.stringify(w.placements)}|${w.offset}`;
+  if (!hint.loading && shape(ctx) !== shape(hint)) {
+    Object.assign(hint, {
+      pattern: ctx.pattern, placements: ctx.placements, lengths: ctx.lengths,
+      anchor: ctx.anchor, offset: ctx.offset,
+    });
     renderHint();
   }
 }

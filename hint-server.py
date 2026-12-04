@@ -67,10 +67,10 @@ Answer conventions of these puzzles:
 You get a clue and, when known, a letter pattern of the cells the word occupies, where "_"
 is an unknown letter. If the length is marked exact, every candidate must have
 exactly that length and match every given letter. Otherwise the word may be
-shorter than the pattern (the leftover cells are black, so they never hold a
-given letter): "starts at the first cell" fixes its first letter, "ends at the
-last cell" fixes its last letter, "anywhere" fixes neither; given letters inside
-the word must still match. If the pattern is unknown, the length is unknown too: give the
+shorter than the pattern, with only the listed lengths possible (the leftover
+cells are black or stand-alone letters): "starts at the first cell" fixes its
+first letter, "ends at the last cell" fixes its last letter, "anywhere" fixes
+neither; given letters inside the word must still match. If the pattern is unknown, the length is unknown too: give the
 most likely answers of any length (2-12 letters).
 
 Return up to 8 candidate answers ranked best first, each with a confidence,
@@ -111,25 +111,37 @@ def normalize(word):
 ANCHORS = ('both', 'start', 'end', 'none')
 
 
-def user_prompt(clue, pattern, anchor):
+def say_lengths(lengths):
+    """[2, 3, 4, 6] -> '2-4 or 6' (consecutive lengths shown as a range)."""
+    groups = []
+    for n in lengths:
+        if groups and n == groups[-1][1] + 1:
+            groups[-1][1] = n
+        else:
+            groups.append([n, n])
+    words = [f'{a}' if a == z else f'{a}-{z}' for a, z in groups]
+    return words[0] if len(words) == 1 else ', '.join(words[:-1]) + ' or ' + words[-1]
+
+
+def user_prompt(clue, pattern, anchor, lengths):
     """The per-request message sent to Claude (the system prompt is fixed)."""
     if not pattern:
         return f'Clue: "{clue}"\nPattern: unknown (length and letters unknown)'
-    n = len(pattern)
-    note = {
-        'both': f'length {n}, exact',
-        'start': f'up to {n} letters: starts at the first cell, may end early',
-        'end': f'up to {n} letters: ends at the last cell, may start late',
-        'none': f'up to {n} letters, anywhere within these cells',
+    if anchor == 'both':
+        return f'Clue: "{clue}"\nPattern: {pattern} (length {len(pattern)}, exact)'
+    where = {
+        'start': 'starts at the first cell, may end early',
+        'end': 'ends at the last cell, may start late',
+        'none': 'anywhere within these cells',
     }[anchor]
-    return f'Clue: "{clue}"\nPattern: {pattern} ({note})'
+    return f'Clue: "{clue}"\nPattern: {pattern} ({say_lengths(lengths)} letters: {where})'
 
 
-def ask_claude(clue, pattern, anchor):
+def ask_claude(clue, pattern, anchor, lengths):
     claude = shutil.which('claude')
     if not claude:
         raise RuntimeError('claude command not found')
-    user = user_prompt(clue, pattern, anchor)
+    user = user_prompt(clue, pattern, anchor, lengths)
     proc = subprocess.run(
         [claude, '-p', '--model', MODEL, '--tools', '', '--no-session-persistence',
          '--output-format', 'json', '--system-prompt', SYSTEM_PROMPT,
@@ -222,17 +234,21 @@ class Handler(BaseHTTPRequestHandler):
             clue = str(req['clue']).strip()
             pattern = str(req['pattern']).translate(FINALS)
             anchor = req.get('anchor') or ('both' if req.get('exact') else 'start')
+            n = len(pattern)
+            lengths = req.get('lengths') or ([n] if anchor == 'both' else list(range(2, n + 1)))
+            lengths = sorted({int(x) for x in lengths})
         except (ValueError, KeyError, TypeError):
             self._send(400, {'error': 'bad request'}, origin)
             return
         if (not (1 <= len(clue) <= 200) or (pattern and not PATTERN_RE.match(pattern))
-                or anchor not in ANCHORS):
+                or anchor not in ANCHORS
+                or (pattern and not all(2 <= x <= len(pattern) for x in lengths))):
             self._send(400, {'error': 'bad clue or pattern'}, origin)
             return
 
-        key = (clue, pattern, anchor)
+        key = (clue, pattern, anchor, tuple(lengths))
         # Show what is asked (research log); the system prompt is SYSTEM_PROMPT above
-        prompt = user_prompt(clue, pattern, anchor).replace('\n', '\n    ')
+        prompt = user_prompt(clue, pattern, anchor, lengths).replace('\n', '\n    ')
         if 'anchor' not in req:
             prompt += '\n    (request from an older app version - reload the page / push the update)'
         prompt += f'\n    (from {origin})'
@@ -244,7 +260,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         print(f'--- prompt:\n    {prompt}', file=sys.stderr)
         try:
-            result = ask_claude(clue, pattern, anchor)
+            result = ask_claude(clue, pattern, anchor, lengths)
         except subprocess.TimeoutExpired:
             self._send(504, {'error': 'claude timed out'}, origin)
             return
