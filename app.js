@@ -1110,11 +1110,60 @@ function locateClue(kind, lineIndex, cells, runs, clueCount, word, cursorRun = -
   };
 }
 
+// ----- Lines that break the rules -----
+// A slight warning (red line label) when what's on the grid can't be right:
+// returns a Hebrew reason, or '' if nothing is wrong that can be seen yet.
+function lineProblem(kind, lineIndex) {
+  const cells = lineCells(kind, lineIndex);
+  const isBlack = (c) => !!c && c.classList.contains('black');
+  for (let p = 1; p < cells.length; p++) {
+    if (isBlack(cells[p]) && isBlack(cells[p - 1])) return 'שני תאים שחורים צמודים';
+  }
+  // A letter boxed in on all four sides belongs to no word
+  const at = (r, c) => grid[r]?.[c] || null;
+  const blackOrBorder = (r, c) => !at(r, c) || isBlack(at(r, c));
+  for (let p = 0; p < cells.length; p++) {
+    if (!cells[p].textContent) continue;
+    const [r, c] = kind === 'row' ? [lineIndex, p] : [p, lineIndex];
+    if ([[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]].every(([y, x]) => blackOrBorder(y, x))) {
+      return 'אות שאינה שייכת לאף מילה (מוקפת בתאים שחורים)';
+    }
+  }
+  // More blocks that must hold a word than there are clues
+  const clueCount = clueCountOf(kind, lineIndex);
+  if (clueCount) {
+    const runs = wordRuns(cells);
+    const mustHold = runs.filter(r => !canBeWordless(kind, lineIndex, cells, r)).length;
+    if (mustHold > clueCount) {
+      return `יש בשורה לפחות ${mustHold} מילים, אך רק ${clueCount} הגדרות — תא שגוי, או הגדרה חסרה בטקסט`;
+    }
+  }
+  return '';
+}
+
+function markLineProblems() {
+  const list = document.getElementById('definitions-list');
+  for (const kind of ['row', 'col']) {
+    const headers = document.querySelectorAll(kind === 'row' ? '#crossword-grid th.row-header' : '#crossword-grid th.col-header');
+    headers.forEach((th, i) => {
+      const reason = lineProblem(kind, i);
+      th.classList.toggle('problem', !!reason);
+      th.title = reason;
+      const label = list.querySelector(`.def-entry[data-kind="${kind}"][data-index="${i}"] .def-label`);
+      if (label) {
+        label.classList.toggle('problem', !!reason);
+        label.title = reason || (label.closest('.missing') ? '' : 'לחיצה כפולה: הצגת השורה בטקסט');
+      }
+    });
+  }
+}
+
 function clueCountOf(kind, index) {
   return (kind === 'row' ? parsedDefs?.rows : parsedDefs?.cols)?.[index]?.clues?.length || 0;
 }
 
 function updateActiveDefinition() {
+  markLineProblems();
   syncSelectedClue();
   refreshHintBox();
   const list = document.getElementById('definitions-list');

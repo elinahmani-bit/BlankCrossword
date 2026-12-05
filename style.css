@@ -656,6 +656,12 @@ body.resizing iframe {
   cursor: text;
 }
 
+/* A line whose cells break the puzzle's rules (tooltip says why) */
+#crossword-grid th.problem,
+.def-label.problem {
+  color: #c62828;
+}
+
 .def-entry.missing {
   cursor: pointer;
 }
