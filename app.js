@@ -1016,9 +1016,8 @@ function renderDefinitionsList() {
 // ----- Words <-> clues -----
 // A line's runs (2+ non-black cells) hold its words in order, one clue per
 // word. Once every word end is marked, run k holds word k. Before that a run
-// may hold several words (at most (length + 1) / 3: 2+ letters and a black
-// cell each), or none, if the puzzle's rules allow it to be only black cells
-// and lone letters (canBeWordless).
+// may hold several words (maxWordsIn), or none, if the puzzle's rules allow
+// it to be only black cells and lone letters (canBeWordless).
 // For each run: the possible clue indices of its first and last word,
 // as [lo, hi]. cursorRun (optional) is known to hold a word. null if the
 // counts can't fit.
@@ -1026,7 +1025,7 @@ function runClueRanges(kind, lineIndex, cells, runs, clueCount, cursorRun = -1) 
   const R = runs.length;
   const C = clueCount;
   if (!C || !R) return null;
-  const maxW = runs.map(r => Math.floor((r.end - r.start + 1) / 3));
+  const maxW = runs.map(r => maxWordsIn(kind, lineIndex, cells, r));
   const sum = (a, from, to) => a.slice(from, to).reduce((x, y) => x + y, 0);
   const fits = (minW) => sum(minW, 0, R) <= C && sum(maxW, 0, R) >= C;
   let minW = runs.map((r, i) => (i !== cursorRun && canBeWordless(kind, lineIndex, cells, r) ? 0 : 1));
@@ -1047,6 +1046,26 @@ function runClueRanges(kind, lineIndex, cells, runs, clueCount, cursorRun = -1) 
     const after = firstIndex(i + 1);
     return { first: firstIndex(i), last: [after[0] - 1, after[1] - 1] };
   });
+}
+
+// The most words a run can hold: words of 2+ letters, each separated from
+// the next by a cell that can be black (empty, not next to a black cell in
+// the line, and allowed by the puzzle's rules - see leftoverRule).
+function maxWordsIn(kind, lineIndex, cells, run) {
+  const ok = leftoverRule(kind, lineIndex, cells);
+  const isBlack = (p) => p >= 0 && p < cells.length && cells[p].classList.contains('black');
+  const canBeBlack = (p) => !isBlack(p - 1) && !isBlack(p + 1) && ok(p, true);
+  // most[p] = most words in cells [p, run.end)
+  const most = new Array(run.end + 2).fill(0);
+  for (let p = run.end - 2; p >= run.start; p--) {
+    let best = most[p + 1]; // no word starts at p
+    for (let e = p + 2; e <= run.end; e++) {
+      if (e === run.end) best = Math.max(best, 1);
+      else if (canBeBlack(e)) best = Math.max(best, 1 + most[e + 1]);
+    }
+    most[p] = best;
+  }
+  return most[run.start];
 }
 
 // May a run be only black cells and lone letters? They alternate (no two adjacent blacks, no two adjacent letters,
@@ -1129,13 +1148,17 @@ function lineProblem(kind, lineIndex) {
       return 'אות שאינה שייכת לאף מילה (מוקפת בתאים שחורים)';
     }
   }
-  // More blocks that must hold a word than there are clues
+  // More blocks that must hold a word than there are clues, or no room for them
   const clueCount = clueCountOf(kind, lineIndex);
   if (clueCount) {
     const runs = wordRuns(cells);
     const mustHold = runs.filter(r => !canBeWordless(kind, lineIndex, cells, r)).length;
     if (mustHold > clueCount) {
       return `יש בשורה לפחות ${mustHold} מילים, אך רק ${clueCount} הגדרות — תא שגוי, או הגדרה חסרה בטקסט`;
+    }
+    const room = runs.reduce((n, r) => n + maxWordsIn(kind, lineIndex, cells, r), 0);
+    if (room < clueCount) {
+      return `יש בשורה מקום לכל היותר ל-${room} מילים, אך ${clueCount} הגדרות — תא שגוי, או הגדרה עודפת בטקסט`;
     }
   }
   return '';
