@@ -680,8 +680,10 @@ function wordRuns(cells) {
   return runs;
 }
 
-// Pair each word of a row/column with its clue (k-th word ↔ k-th clue).
-// Unmatched clues get an empty answer; unmatched words an empty clue.
+// Pair each word of a row/column with its clue: run k ↔ clue k once every
+// word end is marked; before that, a run gets a clue only when certain (see
+// runClueRanges). Unmatched clues get an empty answer; unmatched runs an
+// empty clue.
 function buildWordEntries(kind, entries) {
   const count = kind === 'row' ? ROWS : COLS;
   const posLabel = (i) => (kind === 'row' ? String(i + 1) : HEBREW_LABELS[i]);
@@ -692,15 +694,21 @@ function buildWordEntries(kind, entries) {
     const cells = lineCells(kind, i);
     const runs = wordRuns(cells);
     const clues = entries?.[i]?.clues || [];
-    const words = [];
-    for (let k = 0; k < Math.max(runs.length, clues.length); k++) {
-      const run = runs[k];
-      words.push({
-        clue: clues[k] || '',
-        answer: run ? cells.slice(run.start, run.end).map(cellChar).join('') : '',
-        cells: run ? `${posLabel(run.start)}-${posLabel(run.end - 1)}` : '',
-      });
-    }
+    const ranges = runClueRanges(kind, i, cells, runs, clues.length);
+    const used = new Set();
+    const words = runs.map((run, k) => {
+      const r = ranges?.[k];
+      const single = r && r.first[0] === r.first[1] && r.last[0] === r.last[1] && r.first[0] === r.last[0];
+      if (single) used.add(r.first[0]);
+      return {
+        clue: single ? clues[r.first[0]] : '',
+        answer: cells.slice(run.start, run.end).map(cellChar).join(''),
+        cells: `${posLabel(run.start)}-${posLabel(run.end - 1)}`,
+      };
+    });
+    clues.forEach((clue, k) => {
+      if (!used.has(k)) words.push({ clue, answer: '', cells: '' });
+    });
     result.push({ label: lineLabel(i), words });
   }
   return result;
@@ -1005,10 +1013,105 @@ function renderDefinitionsList() {
   );
 }
 
-// Index of the word (run of 2+ non-black cells) containing position `pos`
-// in a line of cells, or -1 if the cursor is on a black cell or a 1-cell run.
-function wordIndexAt(cells, pos) {
-  return wordRuns(cells).findIndex(run => pos >= run.start && pos < run.end);
+// ----- Words <-> clues -----
+// A line's runs (2+ non-black cells) hold its words in order, one clue per
+// word. Once every word end is marked, run k holds word k. Before that a run
+// may hold several words (at most (length + 1) / 3: 2+ letters and a black
+// cell each), or none, if the puzzle's rules allow it to be only black cells
+// and lone letters (canBeWordless).
+// For each run: the possible clue indices of its first and last word,
+// as [lo, hi]. cursorRun (optional) is known to hold a word. null if the
+// counts can't fit.
+function runClueRanges(kind, lineIndex, cells, runs, clueCount, cursorRun = -1) {
+  const R = runs.length;
+  const C = clueCount;
+  if (!C || !R) return null;
+  const maxW = runs.map(r => Math.floor((r.end - r.start + 1) / 3));
+  const sum = (a, from, to) => a.slice(from, to).reduce((x, y) => x + y, 0);
+  const fits = (minW) => sum(minW, 0, R) <= C && sum(maxW, 0, R) >= C;
+  let minW = runs.map((r, i) => (i !== cursorRun && canBeWordless(kind, lineIndex, cells, r) ? 0 : 1));
+  if (!fits(minW)) {
+    // The line contradicts the rules (a missing clue, or a wrong cell):
+    // fall back to "a run without two adjacent letters may hold no word"
+    const hasPair = (run) => cells.slice(run.start + 1, run.end)
+      .some((c, k) => c.textContent && cells[run.start + k].textContent);
+    minW = runs.map((r, i) => (i === cursorRun || hasPair(r) ? 1 : 0));
+    if (!fits(minW)) return null;
+  }
+  // Clue index of the first word of run i = number of words before it
+  const firstIndex = (i) => [
+    Math.max(sum(minW, 0, i), C - sum(maxW, i, R)),
+    Math.min(sum(maxW, 0, i), C - sum(minW, i, R)),
+  ];
+  return runs.map((_, i) => {
+    const after = firstIndex(i + 1);
+    return { first: firstIndex(i), last: [after[0] - 1, after[1] - 1] };
+  });
+}
+
+// May a run be only black cells and lone letters? They alternate (no two adjacent blacks, no two adjacent letters,
+// which would form a word), the cell next to a marked black is a letter, and
+// each cell must pass the puzzle's rules (leftoverRule).
+function canBeWordless(kind, lineIndex, cells, run) {
+  const atStart = run.start === 0;
+  const atEnd = run.end === cells.length;
+  const ok = leftoverRule(kind, lineIndex, cells);
+  const tryPattern = (firstBlack) => {
+    for (let p = run.start; p < run.end; p++) {
+      const black = ((p - run.start) % 2 === 0) === firstBlack;
+      if (black && ((p === run.start && !atStart) || (p === run.end - 1 && !atEnd))) return false;
+      if (!ok(p, black)) return false;
+    }
+    return true;
+  };
+  return tryPattern(true) || tryPattern(false);
+}
+
+// The clue index of the word at position pos of a line, when certain:
+// the cursor is in a run holding one known word, or within 2 cells of a
+// run's start (its first word) or end (its last word). -1 otherwise.
+function clueIndexAt(kind, lineIndex, cells, pos, clueCount) {
+  const runs = wordRuns(cells);
+  const i = runs.findIndex(run => pos >= run.start && pos < run.end);
+  if (i < 0) return -1;
+  const ranges = runClueRanges(kind, lineIndex, cells, runs, clueCount, i);
+  if (!ranges) return -1;
+  const { first, last } = ranges[i];
+  const known = ([lo, hi]) => lo === hi;
+  if (known(first) && known(last) && first[0] === last[0]) return first[0];
+  if (known(first) && pos - runs[i].start < 2) return first[0];
+  if (known(last) && runs[i].end - pos <= 2) return last[0];
+  return -1;
+}
+
+// Which run holds clue `word`, and what is certain about its neighbors in
+// that run: { run, inner } for wordPlacements, or null if not certain.
+function locateClue(kind, lineIndex, cells, runs, clueCount, word, cursorRun = -1) {
+  const ranges = runClueRanges(kind, lineIndex, cells, runs, clueCount, cursorRun);
+  if (!ranges) return null;
+  let found = ranges
+    .map((r, i) => ({ ...r, i }))
+    .filter(r => r.first[0] <= word && word <= r.last[1]);
+  if (found.length > 1) found = found.filter(r => r.i === cursorRun);
+  if (found.length !== 1) return null;
+  const { first, last, i } = found[0];
+  const isFirst = first[0] === word && first[1] === word;
+  const isLast = last[0] === word && last[1] === word;
+  return {
+    run: runs[i],
+    runIndex: i,
+    inner: {
+      start: !isFirst,
+      end: !isLast,
+      // Words certainly in this run before / after it: room to leave
+      before: Math.max(0, word - first[1]),
+      after: Math.max(0, last[0] - word),
+    },
+  };
+}
+
+function clueCountOf(kind, index) {
+  return (kind === 'row' ? parsedDefs?.rows : parsedDefs?.cols)?.[index]?.clues?.length || 0;
 }
 
 function updateActiveDefinition() {
@@ -1229,15 +1332,14 @@ function selectClue(kind, index, word) {
   updateModeIndicator();
   // Jump to the word's first cell if its position is known, else the line start
   const cells = lineCells(kind, index);
-  const runs = wordRuns(cells);
-  const clues = (kind === 'row' ? parsedDefs.rows : parsedDefs.cols)[index]?.clues || [];
-  const start = runs.length === clues.length && runs[word] ? runs[word].start : 0;
+  const loc = locateClue(kind, index, cells, wordRuns(cells), clueCountOf(kind, index), word);
+  const start = loc && !loc.inner.start ? loc.run.start : 0;
   if (kind === 'row') focusCell(index, start);
   else focusCell(start, index);
 }
 
-// Drop the selection when the cursor leaves its line, or (once positions are
-// known) moves onto a different word.
+// Drop the selection when the cursor leaves its line, or moves onto a word
+// that is certainly a different clue.
 function syncSelectedClue() {
   if (!selectedClue) return;
   const kind = mode === 'row' ? 'row' : 'col';
@@ -1247,19 +1349,15 @@ function syncSelectedClue() {
     return;
   }
   const cells = lineCells(kind, index);
-  const runs = wordRuns(cells);
-  const clues = (kind === 'row' ? parsedDefs?.rows : parsedDefs?.cols)?.[index]?.clues || [];
-  if (runs.length === clues.length) {
-    const cursorWord = wordIndexAt(cells, kind === 'row' ? currentCol : currentRow);
-    if (cursorWord >= 0 && cursorWord !== selectedClue.word) selectedClue = null;
-  }
+  const cursorWord = clueIndexAt(kind, index, cells, kind === 'row' ? currentCol : currentRow, clueCountOf(kind, index));
+  if (cursorWord >= 0 && cursorWord !== selectedClue.word) selectedClue = null;
 }
 
 function targetWordIndex(kind, index, cells, pos) {
   if (selectedClue && selectedClue.kind === kind && selectedClue.index === index) {
     return selectedClue.word;
   }
-  return wordIndexAt(cells, pos);
+  return clueIndexAt(kind, index, cells, pos, clueCountOf(kind, index));
 }
 
 // The hint target: its clue, and - only when its cells are certain - the
@@ -1280,27 +1378,16 @@ function currentWordContext() {
   const clue = entry?.clues?.[wordIndex];
   if (!clue) return { error: 'לא נמצאה הגדרה למילה זו.' };
 
-  // Which run of non-black cells holds the word? Certain once every word end
-  // in the line is marked (as many runs as clues). Before that, only the
-  // first clue (in the first run, which may hold more words after it) and
-  // the last clue (in the last run) are known. Even in its run, a word may
-  // not fill every cell: see wordPlacements.
+  // Which run of non-black cells holds the word (see runClueRanges)? Even in
+  // its run, a word may not fill every cell: see wordPlacements.
   let pattern = '';
   let placements = [];
   let anchor = 'both';
   let offset = null;
-  const last = entry.clues.length - 1;
-  let run = null;
-  let inner = {};
-  if (runs.length === entry.clues.length) run = runs[wordIndex];
-  else if (runs.length && runs.length < entry.clues.length) {
-    // Words not yet separated. They share this run for sure only when the
-    // line has a single run; otherwise they may be in any run.
-    const extra = runs.length === 1 ? entry.clues.length - 1 : 0;
-    if (wordIndex === 0) { run = runs[0]; inner = { end: true, extra }; }
-    else if (wordIndex === last) { run = runs[runs.length - 1]; inner = { start: true, extra }; }
-  }
-  if (run) {
+  const cursorRun = selectedClue ? -1 : runs.findIndex(r => pos >= r.start && pos < r.end);
+  const loc = locateClue(kind, lineIndex, cells, runs, entry.clues.length, wordIndex, cursorRun);
+  if (loc) {
+    const { run, inner } = loc;
     const all = wordPlacements(kind, lineIndex, cells, run, inner);
     if (all.length) {
       // Trim the cells no placement uses (they must be black / lone letters)
@@ -1321,22 +1408,10 @@ function currentWordContext() {
   };
 }
 
-// Where can the word lie within its run of non-black cells? A run that ends
-// at a marked black cell has that end fixed; at the edge of the grid the
-// word may stop short, leaving cells that must follow the puzzle's rules:
-// - no two black cells are adjacent (in either direction), so the leftover
-//   cells alternate black / letter, starting with black next to the word;
-// - a leftover black cell holds no letter, has no black crossing neighbor,
-//   and doesn't box in a crossing neighbor (a letter needs a word);
-// - a leftover letter stands alone in this line, so it must belong to a
-//   crossing word: not black (or the border) on both crossing sides.
-// inner.start / inner.end: the run may hold other words before / after this
-// one, so the word may also stop at a cell that can be black (empty, no
-// black crossing neighbor). If inner.extra other words surely share the run,
-// it must stop early enough to leave room for them: a black cell plus at
-// least 2 letters each.
-// Returns [{ start, len }] relative to run.start; a word has >= 2 letters.
-function wordPlacements(kind, lineIndex, cells, run, inner = {}) {
+// The puzzle's rules for cells left over beside a word in a line (see
+// wordPlacements): leftoverOk(p, black) = may line cell p be black (black =
+// true) or a letter standing alone in this line (black = false)?
+function leftoverRule(kind, lineIndex, cells) {
   const at = (r, c) => grid[r]?.[c] || null;
   const pos = (p) => (kind === 'row' ? [lineIndex, p] : [p, lineIndex]);
   const crossingPos = (p) => {
@@ -1350,7 +1425,7 @@ function wordPlacements(kind, lineIndex, cells, run, inner = {}) {
   // sides) if (br, bc) became black? Then it would belong to no word.
   const boxedBy = (r, c, br, bc) => [[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]]
     .every(([y, x]) => (y === br && x === bc) || blackOrBorder(y, x));
-  const leftoverOk = (p, black) => {
+  return (p, black) => {
     const [a, b] = crossing(p);
     if (black) {
       const [r, c] = pos(p);
@@ -1359,6 +1434,24 @@ function wordPlacements(kind, lineIndex, cells, run, inner = {}) {
     }
     return (a && !isBlack(a)) || (b && !isBlack(b));
   };
+}
+
+// Where can the word lie within its run of non-black cells? It may stop
+// short of the run's ends, leaving cells that must follow the puzzle's rules:
+// - no two black cells are adjacent (in either direction), so the leftover
+//   cells alternate black / letter, starting with black next to the word -
+//   and, next to a marked black cell, ending with a letter (even count);
+// - a leftover black cell holds no letter, has no black crossing neighbor,
+//   and doesn't box in a crossing neighbor (a letter needs a word);
+// - a leftover letter stands alone in this line, so it must belong to a
+//   crossing word: not black (or the border) on both crossing sides.
+// inner.start / inner.end: the run may hold other words before / after this
+// one, so the word may also stop at a cell that can be black (empty, no
+// black crossing neighbor). If inner.before / inner.after other words surely
+// share the run, it must leave room for them: a black cell + 2 letters each.
+// Returns [{ start, len }] relative to run.start; a word has >= 2 letters.
+function wordPlacements(kind, lineIndex, cells, run, inner = {}) {
+  const leftoverOk = leftoverRule(kind, lineIndex, cells);
   // Cells [from, to) left over beside a word; nextToWord = the cell touching it
   const sideOk = (from, to, nextToWord) => {
     for (let p = from; p < to; p++) {
@@ -1368,16 +1461,22 @@ function wordPlacements(kind, lineIndex, cells, run, inner = {}) {
   };
   const startFixed = run.start > 0;
   const endFixed = run.end < cells.length;
-  const room = 3 * (inner.extra || 0);
+  const roomBefore = 3 * (inner.before || 0);
+  const roomAfter = 3 * (inner.after || 0);
   const startOk = (s) => {
-    if (inner.start) return s === run.start ? room === 0 : s - run.start >= room && leftoverOk(s - 1, true);
+    if (inner.start) {
+      return s === run.start ? roomBefore === 0 : s - run.start >= roomBefore && leftoverOk(s - 1, true);
+    }
     if (s === run.start) return true;
-    return !startFixed && sideOk(run.start, s, s - 1);
+    // After a marked black the leftover starts with a letter: even length
+    return (!startFixed || (s - run.start) % 2 === 0) && sideOk(run.start, s, s - 1);
   };
   const endOk = (e) => {
-    if (inner.end) return e === run.end ? room === 0 : run.end - e >= room && leftoverOk(e, true);
+    if (inner.end) {
+      return e === run.end ? roomAfter === 0 : run.end - e >= roomAfter && leftoverOk(e, true);
+    }
     if (e === run.end) return true;
-    return !endFixed && sideOk(e, run.end, e);
+    return (!endFixed || (run.end - e) % 2 === 0) && sideOk(e, run.end, e);
   };
   const out = [];
   for (let s = run.start; s <= run.end - 2; s++) {
