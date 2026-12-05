@@ -93,6 +93,10 @@ The window is split into three side-by-side columns (RTL, right to left):
 
 - OCR is noisy (`ה` for `ד.`, `ב,` / `ו:` / `-` for labels, `1.` for `11.`, `4` for `8`, missing commas, `אנבי` for `אנכי`), so the parser collects every plausible marker per label, scores clean ones above garbled ones, and picks the best-scoring sequence in label order. On all saved puzzles it recovers every entry with the correct number of clues.
 - A **📋 רשימה / ✏️ טקסט** toggle switches between the parsed list and the raw editable text; editing the text re-parses it. Unrecognized labels are flagged in red.
+- **Fixing OCR errors from the list** (the parser keeps each clue's position in the OCR text):
+  - **A wrong letter in a clue** (e.g. `ד`/`ר`): double-click the clue to edit it in place. Enter (or clicking elsewhere) writes the fix into the OCR text and re-parses; Esc cancels. Typing `/` splits a clue into two.
+  - **A line that wasn't recognized** (red): double-click it to open the text view with the stretch between the neighbouring recognized lines selected. Its label is misread somewhere in there (e.g. `ר.` for `ד.`); fix it, and the list picks it up.
+  - Double-clicking a line's **label** opens the text view with that line selected (useful when a line is recognized but split in the wrong place).
 - The entry for the cursor's row (row mode) or column (column mode) is highlighted, and the clue for the word under the cursor is bolded — the word index is counted from the end-of-word cells already marked in that line (runs of 1 cell are not words).
 - Clicking an entry jumps to the start of its row/column.
 

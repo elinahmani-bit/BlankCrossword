@@ -786,7 +786,9 @@ function setupDefinitions() {
     timer = setTimeout(() => updateDefinitions(), 300);
   });
 
-  document.getElementById('definitions-list').addEventListener('click', (e) => {
+  const list = document.getElementById('definitions-list');
+  list.addEventListener('click', (e) => {
+    if (e.target.closest('.def-clue.editing')) return;
     const entry = e.target.closest('.def-entry');
     if (!entry) return;
     const index = Number(entry.dataset.index);
@@ -807,6 +809,113 @@ function setupDefinitions() {
       focusCell(0, index);
     }
   });
+
+  // Fixing OCR errors: double-click a clue to edit it in place; double-click
+  // a line's label, or a line that wasn't recognized, to open the text view
+  // there (an unrecognized line's label is misread somewhere in the
+  // selected stretch, e.g. "ר." for "ד.")
+  list.addEventListener('dblclick', (e) => {
+    const entryEl = e.target.closest('.def-entry');
+    if (!entryEl || !parsedDefs || e.target.closest('.def-clue.editing')) return;
+    const kind = entryEl.dataset.kind;
+    const entry = (kind === 'row' ? parsedDefs.rows : parsedDefs.cols)[Number(entryEl.dataset.index)];
+    if (entry.missing) {
+      showTextRange(entry.zone);
+      return;
+    }
+    const clueEl = e.target.closest('.def-clue');
+    if (clueEl) {
+      const k = [...entryEl.querySelectorAll('.def-clue')].indexOf(clueEl);
+      editClue(clueEl, entry.clueSpans[k], e);
+    } else if (e.target.closest('.def-label')) {
+      showTextRange(entry.span);
+    }
+  });
+}
+
+// A DOM Range over characters [start, end) of an element's textContent
+function textRange(root, start, end) {
+  const range = document.createRange();
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let pos = 0;
+  let node;
+  let startSet = false;
+  let last = null;
+  while ((node = walker.nextNode())) {
+    const len = node.length;
+    if (!startSet && start <= pos + len) {
+      range.setStart(node, start - pos);
+      startSet = true;
+    }
+    if (startSet && end <= pos + len) {
+      range.setEnd(node, end - pos);
+      return range;
+    }
+    pos += len;
+    last = node;
+  }
+  if (!startSet) range.setStart(root, root.childNodes.length);
+  if (last) range.setEnd(last, last.length);
+  return range;
+}
+
+// Open the text view with characters [start, end) selected
+function showTextRange({ start, end }) {
+  updateDefinitions('text');
+  const box = document.getElementById('extracted-text');
+  box.focus();
+  const range = textRange(box, start, end);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  const r = range.getBoundingClientRect();
+  const b = box.getBoundingClientRect();
+  if (r.top < b.top || r.bottom > b.bottom) box.scrollTop += r.top - b.top - b.height / 3;
+}
+
+// Edit one clue in the list: Enter (or clicking elsewhere) saves the fix into
+// the OCR text, Esc cancels. Typing "/" splits it into two clues.
+function editClue(el, span, e) {
+  const original = el.textContent;
+  el.contentEditable = 'true';
+  el.spellcheck = false;
+  el.classList.add('editing');
+  el.focus();
+  // Caret where the user double-clicked
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  const at = document.caretRangeFromPoint?.(e.clientX, e.clientY);
+  if (at && el.contains(at.startContainer)) {
+    sel.addRange(at);
+  } else {
+    const all = document.createRange();
+    all.selectNodeContents(el);
+    sel.addRange(all);
+  }
+
+  let done = false;
+  const finish = (save, viaKey = false) => {
+    if (done) return;
+    done = true;
+    el.contentEditable = 'false';
+    el.classList.remove('editing');
+    const text = el.textContent.replace(/\s+/g, ' ').trim();
+    if (save && text && text !== original) {
+      const box = document.getElementById('extracted-text');
+      const range = textRange(box, span.start, span.end);
+      range.deleteContents();
+      range.insertNode(document.createTextNode(text));
+      box.normalize();
+    }
+    updateDefinitions(); // re-parse and redraw the list
+    if (viaKey) refocusGrid(); // (a click elsewhere keeps its own focus)
+  };
+  el.addEventListener('keydown', (ev) => {
+    ev.stopPropagation();
+    if (ev.key === 'Enter') { ev.preventDefault(); finish(true, true); }
+    if (ev.key === 'Escape') { ev.preventDefault(); finish(false, true); }
+  });
+  el.addEventListener('blur', () => finish(true), { once: true });
 }
 
 // Re-parse the text, rebuild the list, and show the requested view
@@ -862,10 +971,12 @@ function renderDefinitionsList() {
       const label = document.createElement('span');
       label.className = 'def-label';
       label.textContent = entry.label;
+      if (!entry.missing) label.title = 'לחיצה כפולה: הצגת השורה בטקסט';
       const clues = document.createElement('span');
       clues.className = 'def-clues';
       if (entry.missing) {
-        clues.textContent = 'לא זוהה — יש לתקן בתצוגת הטקסט';
+        clues.textContent = 'לא זוהה — לחיצה כפולה לתיקון בטקסט';
+        li.title = 'לחיצה כפולה: פתיחת הטקסט במקום שבו התווית אמורה להופיע';
       } else {
         entry.clues.forEach((clue, k) => {
           if (k > 0) {
@@ -877,6 +988,7 @@ function renderDefinitionsList() {
           const c = document.createElement('span');
           c.className = 'def-clue';
           c.textContent = clue;
+          c.title = 'לחיצה: בחירה לרמז · לחיצה כפולה: עריכה';
           clues.appendChild(c);
         });
       }

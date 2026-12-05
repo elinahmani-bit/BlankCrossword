@@ -104,51 +104,100 @@ function chooseMarkers(text, labels, isNumber) {
   return states.reduce((a, b) => (b.score > a.score ? b : a)).path;
 }
 
-function splitClues(raw) {
-  return raw
-    .split('/')
-    .map(c => c.replace(/^[\s,.;:]+|[\s,.;:\-]+$/g, '').trim())
-    .filter(c => c.length > 0);
+// Clues separated by "/", trimmed of stray punctuation, with their
+// [start, end) positions (`offset` = position of `raw` in the parsed text)
+function splitClues(raw, offset) {
+  const out = [];
+  let pos = 0;
+  for (const part of raw.split('/')) {
+    const lead = /^[\s,.;:]*/.exec(part)[0].length;
+    const trail = /[\s,.;:\-]*$/.exec(part.slice(lead))[0].length;
+    const text = part.slice(lead, part.length - trail);
+    if (text) out.push({ text, start: offset + pos + lead, end: offset + pos + part.length - trail });
+    pos += part.length + 1;
+  }
+  return out;
 }
 
-function extractEntries(text, labels, isNumber) {
+// `base` = position of `text` in the parsed text. Positions are mapped back to
+// the original OCR text with `toRaw` so the app can point at them.
+function extractEntries(text, labels, isNumber, base, toRaw) {
   const markers = chooseMarkers(text, labels, isNumber);
-  // Section end for each marker = start of the next found marker
+  const next = (k) => markers.slice(k + 1).find(Boolean);
+  const prev = (k) => markers.slice(0, k).reverse().find(Boolean);
   return labels.map((label, k) => {
     const m = markers[k];
-    if (!m) return { label, clues: [], missing: true };
-    let stop = text.length;
-    for (let j = k + 1; j < markers.length; j++) {
-      if (markers[j]) { stop = markers[j].start; break; }
+    const stop = next(k)?.start ?? text.length;
+    if (!m) {
+      // Not found: its marker must be somewhere between the neighbors found
+      const from = prev(k)?.end ?? 0;
+      return {
+        label, clues: [], clueSpans: [], missing: true,
+        zone: { start: toRaw(base + from), end: toRaw(base + stop, true) },
+      };
     }
-    return { label, clues: splitClues(text.slice(m.end, stop)), missing: false };
+    const clues = splitClues(text.slice(m.end, stop), base + m.end);
+    return {
+      label, missing: false,
+      span: { start: toRaw(base + m.start), end: toRaw(base + stop, true) },
+      clues: clues.map(c => c.text),
+      clueSpans: clues.map(c => ({ start: toRaw(c.start), end: toRaw(c.end, true) })),
+    };
   });
 }
 
+// Collapse whitespace runs to one space and trim (OCR line breaks fall
+// mid-entry), keeping map[i] = position in `raw` of character i
+function normalizeWhitespace(raw) {
+  let text = '';
+  const map = [];
+  let space = -1;
+  for (let i = 0; i < raw.length; i++) {
+    if (/\s/.test(raw[i])) {
+      if (text && space < 0) space = i;
+      continue;
+    }
+    if (space >= 0) { text += ' '; map.push(space); space = -1; }
+    text += raw[i];
+    map.push(i);
+  }
+  return { text, map };
+}
+
 function parseDefinitions(rawText) {
-  // Join lines; OCR line breaks fall mid-entry
-  let text = (rawText || '').replace(/\s+/g, ' ').trim();
+  const raw = rawText || '';
+  const { text, map } = normalizeWhitespace(raw);
+  // Parsed-text position -> original position (end = exclusive end)
+  const toRaw = (i, end = false) => {
+    if (!map.length) return 0;
+    if (end) return i > 0 ? map[Math.min(i, map.length) - 1] + 1 : map[0];
+    return i < map.length ? map[i] : raw.length;
+  };
 
   // Split horizontal / vertical sections
   let horizontal = text;
   let vertical = '';
+  let vertBase = 0;
   const v = VERT_HEADER_RE.exec(text);
   if (v) {
     horizontal = text.slice(0, v.index);
-    vertical = text.slice(v.index + v[0].length);
+    vertBase = v.index + v[0].length;
+    vertical = text.slice(vertBase);
   } else {
     // No vertical header: split at the first clean "1." marker
     const one = /(^|[\s,;/.])1\s?[.,:](?=\s)/.exec(text);
     if (one) {
       horizontal = text.slice(0, one.index);
+      vertBase = one.index;
       vertical = text.slice(one.index);
     }
   }
-  horizontal = horizontal.replace(HEADER_RE, ' ');
+  // Blank out the header (same length, so positions stay valid)
+  horizontal = horizontal.replace(HEADER_RE, (h) => ' '.repeat(h.length));
 
   return {
-    rows: extractEntries(horizontal, DEF_ROW_LABELS, false),
-    cols: extractEntries(vertical, DEF_COL_LABELS, true),
+    rows: extractEntries(horizontal, DEF_ROW_LABELS, false, 0, toRaw),
+    cols: extractEntries(vertical, DEF_COL_LABELS, true, vertBase, toRaw),
   };
 }
 
