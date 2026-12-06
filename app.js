@@ -100,6 +100,13 @@ function handleKeyDown(e) {
     return;
   }
 
+  // "?" → show / hide how the cell is matched to a clue
+  if (e.key === '?') {
+    e.preventDefault();
+    toggleExplain();
+    return;
+  }
+
   // Space → toggle mode
   if (e.key === ' ') {
     e.preventDefault();
@@ -1052,9 +1059,7 @@ function runClueRanges(kind, lineIndex, cells, runs, clueCount, cursorRun = -1) 
 // the next by a cell that can be black (empty, not next to a black cell in
 // the line, and allowed by the puzzle's rules - see leftoverRule).
 function maxWordsIn(kind, lineIndex, cells, run) {
-  const ok = leftoverRule(kind, lineIndex, cells);
-  const isBlack = (p) => p >= 0 && p < cells.length && cells[p].classList.contains('black');
-  const canBeBlack = (p) => !isBlack(p - 1) && !isBlack(p + 1) && ok(p, true);
+  const canBeBlack = (p) => !blackReason(kind, lineIndex, cells, p);
   // most[p] = most words in cells [p, run.end)
   const most = new Array(run.end + 2).fill(0);
   for (let p = run.end - 2; p >= run.start; p--) {
@@ -1086,32 +1091,50 @@ function canBeWordless(kind, lineIndex, cells, run) {
   return tryPattern(true) || tryPattern(false);
 }
 
-// The clue index of the word at position pos of a line, when certain:
-// the cursor is in a run holding one known word, or within 2 cells of a
-// run's start (its first word) or end (its last word). -1 otherwise.
-function clueIndexAt(kind, lineIndex, cells, pos, clueCount) {
+// The clue index of the word at position pos of a line, when certain, and
+// the rule that decided it (Hebrew, for the explanation): { index, reason }.
+// index = -1 if not certain.
+function clueAt(kind, lineIndex, cells, pos, clueCount) {
   const runs = wordRuns(cells);
   const i = runs.findIndex(run => pos >= run.start && pos < run.end);
-  if (i < 0) return -1;
+  if (i < 0) return { index: -1, reason: 'התא אינו בבלוק של 2 תאים לפחות' };
   const ranges = runClueRanges(kind, lineIndex, cells, runs, clueCount, i);
-  if (!ranges) return -1;
+  if (!ranges) return { index: -1, reason: 'מספר ההגדרות אינו מתאים לבלוקים בשורה' };
   const { first, last } = ranges[i];
   const known = ([lo, hi]) => lo === hi;
-  if (known(first) && known(last) && first[0] === last[0]) return first[0];
-  if (known(first) && pos - runs[i].start < 2) return first[0];
-  if (known(last) && runs[i].end - pos <= 2) return last[0];
-  return -1;
+  const run = runs[i];
+  if (known(first) && known(last) && first[0] === last[0]) {
+    return { index: first[0], reason: 'בבלוק יש מקום למילה אחת בלבד' };
+  }
+  if (known(first) && pos - run.start < 2) return { index: first[0], reason: 'בתחילת הבלוק: זו המילה הראשונה בו' };
+  if (known(last) && run.end - pos <= 2) return { index: last[0], reason: 'בסוף הבלוק: זו המילה האחרונה בו' };
+  // A clue whose every possible placement covers this cell
+  for (let k = first[0]; k <= last[1]; k++) {
+    const loc = locateClue(kind, lineIndex, cells, runs, clueCount, k, i, false);
+    if (!loc || loc.runIndex !== i) continue;
+    const pl = wordPlacements(kind, lineIndex, cells, run, loc.inner);
+    if (pl.length && pl.every(q => run.start + q.start <= pos && pos < run.start + q.start + q.len)) {
+      return { index: k, reason: 'בכל המיקומים האפשריים של המילה, היא עוברת בתא הזה' };
+    }
+  }
+  return { index: -1, reason: 'התא יכול להשתייך ליותר מהגדרה אחת' };
+}
+
+function clueIndexAt(kind, lineIndex, cells, pos, clueCount) {
+  return clueAt(kind, lineIndex, cells, pos, clueCount).index;
 }
 
 // Which run holds clue `word`, and what is certain about its neighbors in
 // that run: { run, inner } for wordPlacements, or null if not certain.
-function locateClue(kind, lineIndex, cells, runs, clueCount, word, cursorRun = -1) {
+// cursorRun holds a word; if `word` is the cursor's own clue (preferCursor),
+// it is in that run when several runs are possible.
+function locateClue(kind, lineIndex, cells, runs, clueCount, word, cursorRun = -1, preferCursor = true) {
   const ranges = runClueRanges(kind, lineIndex, cells, runs, clueCount, cursorRun);
   if (!ranges) return null;
   let found = ranges
     .map((r, i) => ({ ...r, i }))
     .filter(r => r.first[0] <= word && word <= r.last[1]);
-  if (found.length > 1) found = found.filter(r => r.i === cursorRun);
+  if (found.length > 1 && preferCursor) found = found.filter(r => r.i === cursorRun);
   if (found.length !== 1) return null;
   const { first, last, i } = found[0];
   const isFirst = first[0] === word && first[1] === word;
@@ -1385,9 +1408,101 @@ function fitGrid() {
 const HINT_URL = 'http://127.0.0.1:8765/hint';
 let hint = null; // { key, level, clue, pattern, placements, lengths, anchor, offset, nudge, candidates, loading }
 
+// ----- Explanation (🔍 button / "?" key) -----
+// Shows, for the cursor's cell, the reasoning behind the clue matching: the
+// line's blocks, which clue the cell belongs to and why, where each
+// candidate clue can lie, and which cells can't be black. Updates as the
+// cursor moves, until turned off.
+let explainMode = false;
+
+function toggleExplain(on = !explainMode) {
+  explainMode = on;
+  document.getElementById('explain-btn').classList.toggle('active', on);
+  if (on) {
+    hint = null;
+    renderExplanation();
+  } else {
+    document.getElementById('hint-box').hidden = true;
+  }
+}
+
+function renderExplanation() {
+  showHint(explainCell());
+  document.getElementById('hint-box').classList.add('explain');
+}
+
+function explainCell() {
+  const kind = mode === 'row' ? 'row' : 'col';
+  const li = kind === 'row' ? currentRow : currentCol;
+  const pos = kind === 'row' ? currentCol : currentRow;
+  const cells = lineCells(kind, li);
+  const name = (p) => (kind === 'row' ? String(p + 1) : HEBREW_LABELS[p]);
+  const span = (a, z) => (z - a === 1 ? name(a) : `${name(a)}–${name(z - 1)}`);
+  const nums = (lo, hi) => (lo === hi ? `${lo + 1}` : `${lo + 1}–${hi + 1}`);
+  const lineName = kind === 'row' ? `שורה ${HEBREW_LABELS[li]}` : `עמודה ${li + 1}`;
+  const title = `🔍 ${lineName} · תא ${name(pos)}`;
+  const clues = (kind === 'row' ? parsedDefs?.rows : parsedDefs?.cols)?.[li]?.clues || [];
+  const C = clues.length;
+  const out = [];
+  const problem = lineProblem(kind, li);
+  if (problem) out.push(`⚠️ ${problem}`);
+  if (!C) {
+    out.push('אין הגדרות לשורה זו.');
+    return { title, text: out.join('\n') };
+  }
+
+  const runs = wordRuns(cells);
+  const i = runs.findIndex(r => pos >= r.start && pos < r.end);
+  const ranges = runClueRanges(kind, li, cells, runs, C, i);
+  out.push(`${C} הגדרות. בלוקים (תאים רצופים שאינם שחורים):`);
+  runs.forEach((r, k) => {
+    const mx = maxWordsIn(kind, li, cells, r);
+    const mn = k !== i && canBeWordless(kind, li, cells, r) ? 0 : 1;
+    let line = `• ${span(r.start, r.end)} (${r.end - r.start} תאים): ${mn === mx ? mx : `${mn}–${mx}`} מילים`;
+    if (ranges) {
+      const lo = ranges[k].first[0];
+      const hi = ranges[k].last[1];
+      line += lo <= hi ? ` · הגדרות אפשריות: ${nums(lo, hi)}` : ' · ללא הגדרה';
+    }
+    if (k === i) line += '  ← הסמן';
+    out.push(line);
+  });
+
+  if (cells[pos].classList.contains('black')) {
+    out.push('התא שחור.');
+    return { title, text: out.join('\n') };
+  }
+  const at = clueAt(kind, li, cells, pos, C);
+  out.push(at.index >= 0
+    ? `✔ התא שייך להגדרה ${at.index + 1} ("${clues[at.index]}"): ${at.reason}.`
+    : `✘ לא ידוע לאיזו הגדרה התא שייך: ${at.reason}.`);
+
+  if (i >= 0 && ranges) {
+    const run = runs[i];
+    for (let k = ranges[i].first[0]; k <= ranges[i].last[1]; k++) {
+      const loc = locateClue(kind, li, cells, runs, C, k, i, false);
+      if (!loc || loc.runIndex !== i) continue;
+      const pl = wordPlacements(kind, li, cells, run, loc.inner);
+      const where = pl.slice(0, 6).map(q => `${span(run.start + q.start, run.start + q.start + q.len)} (${q.len})`);
+      out.push(`הגדרה ${k + 1}: ${pl.length} מיקומים אפשריים — ${where.join(', ')}${pl.length > 6 ? ', …' : ''}`);
+    }
+    const blocked = [];
+    for (let p = run.start; p < run.end; p++) {
+      const why = blackReason(kind, li, cells, p);
+      if (why && why !== 'יש בו אות') blocked.push(`${name(p)} (${why})`);
+    }
+    out.push(`תאים ריקים בבלוק שאינם יכולים להיות שחורים: ${blocked.join(', ') || 'אין'}`);
+  }
+  return { title, text: out.join('\n') };
+}
+
 function setupHints() {
   document.getElementById('hint-btn').addEventListener('click', () => {
     requestHint();
+    refocusGrid();
+  });
+  document.getElementById('explain-btn').addEventListener('click', () => {
+    toggleExplain();
     refocusGrid();
   });
 }
@@ -1484,28 +1599,40 @@ function currentWordContext() {
 // wordPlacements): leftoverOk(p, black) = may line cell p be black (black =
 // true) or a letter standing alone in this line (black = false)?
 function leftoverRule(kind, lineIndex, cells) {
-  const at = (r, c) => grid[r]?.[c] || null;
-  const pos = (p) => (kind === 'row' ? [lineIndex, p] : [p, lineIndex]);
-  const crossingPos = (p) => {
-    const [r, c] = pos(p);
-    return kind === 'row' ? [[r - 1, c], [r + 1, c]] : [[r, c - 1], [r, c + 1]];
-  };
-  const crossing = (p) => crossingPos(p).map(([r, c]) => at(r, c));
   const isBlack = (cell) => !!cell && cell.classList.contains('black');
-  const blackOrBorder = (r, c) => !at(r, c) || isBlack(at(r, c));
-  // Would the letter at (r, c) be boxed in (black / border on all four
-  // sides) if (br, bc) became black? Then it would belong to no word.
-  const boxedBy = (r, c, br, bc) => [[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]]
-    .every(([y, x]) => (y === br && x === bc) || blackOrBorder(y, x));
   return (p, black) => {
-    const [a, b] = crossing(p);
-    if (black) {
-      const [r, c] = pos(p);
-      return cells[p].textContent === '' && !isBlack(a) && !isBlack(b)
-        && !crossingPos(p).some(([y, x]) => at(y, x) && boxedBy(y, x, r, c));
-    }
+    if (black) return !blackReason(kind, lineIndex, cells, p, false);
+    const [a, b] = crossingCells(kind, lineIndex, p);
     return (a && !isBlack(a)) || (b && !isBlack(b));
   };
+}
+
+// The two neighbors of line cell p in the crossing direction (null = border)
+function crossingCells(kind, lineIndex, p) {
+  const at = (r, c) => grid[r]?.[c] || null;
+  return kind === 'row' ? [at(lineIndex - 1, p), at(lineIndex + 1, p)] : [at(p, lineIndex - 1), at(p, lineIndex + 1)];
+}
+
+// Why can't line cell p be black? '' if it can. inLine: also check its
+// neighbors within the line (a word's own boundary checks skip this).
+function blackReason(kind, lineIndex, cells, p, inLine = true) {
+  const at = (r, c) => grid[r]?.[c] || null;
+  const isBlack = (cell) => !!cell && cell.classList.contains('black');
+  const blackOrBorder = (r, c) => !at(r, c) || isBlack(at(r, c));
+  if (cells[p].textContent) return 'יש בו אות';
+  const here = kind === 'row' ? 'בשורה' : 'בעמודה';
+  const across = kind === 'row' ? 'בעמודה' : 'בשורה';
+  if (inLine && (isBlack(cells[p - 1]) || isBlack(cells[p + 1]))) return `צמוד לתא שחור ${here}`;
+  const [a, b] = crossingCells(kind, lineIndex, p);
+  if (isBlack(a) || isBlack(b)) return `צמוד לתא שחור ${across}`;
+  // Would a neighboring letter be boxed in (black / border on all four
+  // sides)? Then it would belong to no word.
+  const [r, c] = kind === 'row' ? [lineIndex, p] : [p, lineIndex];
+  const neighbors = kind === 'row' ? [[r - 1, c], [r + 1, c]] : [[r, c - 1], [r, c + 1]];
+  const boxes = neighbors.some(([y, x]) => at(y, x) && [[y - 1, x], [y + 1, x], [y, x - 1], [y, x + 1]]
+    .every(([yy, xx]) => (yy === r && xx === c) || blackOrBorder(yy, xx)));
+  if (boxes) return 'היה מבודד אות שכנה מכל הצדדים';
+  return '';
 }
 
 // Where can the word lie within its run of non-black cells? It may stop
@@ -1601,6 +1728,7 @@ function fitsPattern(answer, w) {
 }
 
 async function requestHint() {
+  if (explainMode) toggleExplain(false);
   const ctx = currentWordContext();
   if (ctx.error) {
     showHint({ text: ctx.error });
@@ -1702,6 +1830,7 @@ function renderHint() {
 
 function showHint({ title = '', text, error = false }) {
   const box = document.getElementById('hint-box');
+  box.classList.remove('explain');
   box.replaceChildren();
   if (title) {
     const t = document.createElement('div');
@@ -1719,6 +1848,10 @@ function showHint({ title = '', text, error = false }) {
 
 // Hide the hint when the cursor leaves its word; refresh it when letters change
 function refreshHintBox() {
+  if (explainMode) {
+    renderExplanation();
+    return;
+  }
   const box = document.getElementById('hint-box');
   if (!box || box.hidden) return;
   if (!hint) {

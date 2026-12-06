@@ -543,6 +543,28 @@ body.resizing iframe {
   background: #ffecb3;
 }
 
+/* Footer buttons share the width by their content (they must fit even in
+   a narrow definitions column) */
+.defs-footer .defs-tabs {
+  flex: 2 1 auto;
+}
+
+.defs-footer .defs-tab {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 4px;
+}
+
+.defs-footer .defs-tab.explain-btn {
+  flex: 0 0 auto;
+  padding: 0 10px;
+}
+
+.defs-tab.explain-btn.active {
+  background: #fff3cd;
+  border-color: #f0c060;
+}
+
 .hint-box {
   flex-shrink: 0;
   max-height: 30%;
@@ -554,6 +576,12 @@ body.resizing iframe {
   font-size: 15px;
   line-height: 1.6;
   white-space: pre-line;
+}
+
+.hint-box.explain {
+  max-height: 55%;
+  font-size: 14px;
+  line-height: 1.5;
 }
 
 .hint-box.error {
