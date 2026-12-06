@@ -54,8 +54,10 @@ The window is split into three side-by-side columns (RTL, right to left):
 |--------|----------|
 | **Type a Hebrew letter** | Fills the cell and auto-advances the cursor |
 | **Type a dot (`.`)** | Marks the cell as end-of-word (black circle), advances cursor |
-| **Space bar** | Toggles between row mode (↔) and column mode (↕) |
-| **Arrow keys** | Move the cursor in the corresponding direction |
+| **Space bar** | Toggles between row mode (↔) and column mode (↕) — except on a locked cell (see below) |
+| **Click a cell** | Moves the cursor there; a cell whose word can only run one way switches the mode to it |
+| **`?`** | Shows / hides the explanation of the cursor's cell (see *Hints*) |
+| **Arrow keys** | Move the cursor in the corresponding direction; a cell whose word can only run one way switches the mode to it |
 | **Backspace** | Clears the current cell, or retreats and clears if already empty |
 | **Delete** | Clears the current cell without moving |
 | **Tab / Shift+Tab** | Advance / retreat the cursor |
@@ -70,6 +72,7 @@ The window is split into three side-by-side columns (RTL, right to left):
 - The active row (in row mode) or column (in column mode) is highlighted with a **light blue shadow bar**.
 - The focused cell has a **blue inset border**.
 - A **mode indicator** below the grid shows the current mode — blue for row, green for column.
+- **One-way cells:** a cell with black cells (or the border) on both sides in one direction can't be in a word that way. Moving onto it by click or arrow key switches to the other mode, and the mode is locked there (🔒 on the indicator; Space just shakes it). Typing (auto-advance) doesn't switch the mode.
 
 ## Definitions Panel
 

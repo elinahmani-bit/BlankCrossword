@@ -60,10 +60,7 @@ function createGrid() {
 
       cell.addEventListener('mousedown', (e) => {
         e.preventDefault();
-        currentRow = r;
-        currentCol = c;
-        cell.focus();
-        updateHighlight();
+        goToCell(r, c);
       });
 
       cell.addEventListener('keydown', handleKeyDown);
@@ -142,22 +139,22 @@ function handleKeyDown(e) {
   // Arrow keys navigation
   if (e.key === 'ArrowRight') {
     e.preventDefault();
-    if (currentCol > 0) focusCell(currentRow, currentCol - 1);
+    if (currentCol > 0) goToCell(currentRow, currentCol - 1);
     return;
   }
   if (e.key === 'ArrowLeft') {
     e.preventDefault();
-    if (currentCol < COLS - 1) focusCell(currentRow, currentCol + 1);
+    if (currentCol < COLS - 1) goToCell(currentRow, currentCol + 1);
     return;
   }
   if (e.key === 'ArrowUp') {
     e.preventDefault();
-    if (currentRow > 0) focusCell(currentRow - 1, currentCol);
+    if (currentRow > 0) goToCell(currentRow - 1, currentCol);
     return;
   }
   if (e.key === 'ArrowDown') {
     e.preventDefault();
-    if (currentRow < ROWS - 1) focusCell(currentRow + 1, currentCol);
+    if (currentRow < ROWS - 1) goToCell(currentRow + 1, currentCol);
     return;
   }
 
@@ -181,9 +178,30 @@ function isHebrewLetter(key) {
 }
 
 function toggleMode() {
+  if (forcedMode(currentRow, currentCol) === mode) {
+    // Locked: this cell can only be in a word in the current direction
+    const indicator = document.getElementById('mode-indicator');
+    indicator.classList.remove('locked-flash');
+    void indicator.offsetWidth; // restart the animation
+    indicator.classList.add('locked-flash');
+    return;
+  }
   mode = mode === 'row' ? 'col' : 'row';
   updateModeIndicator();
   updateHighlight();
+}
+
+// A cell that can be in a word in one direction only - black cells or the
+// border on both of its sides in the other direction: that direction's mode
+// ('row' / 'col'), or null if both (or neither) are possible.
+function forcedMode(r, c) {
+  const blocked = (y, x) => !grid[y]?.[x] || grid[y][x].classList.contains('black');
+  if (blocked(r, c)) return null;
+  const noRow = blocked(r, c - 1) && blocked(r, c + 1);
+  const noCol = blocked(r - 1, c) && blocked(r + 1, c);
+  if (noRow && !noCol) return 'col';
+  if (noCol && !noRow) return 'row';
+  return null;
 }
 
 // ===== Cursor Movement =====
@@ -201,6 +219,14 @@ function retreatCursor() {
   } else {
     if (currentRow > 0) focusCell(currentRow - 1, currentCol);
   }
+}
+
+// Move the cursor by the user's choice (click / arrow key): a cell whose word
+// can only run one way switches the mode to it (see forcedMode)
+function goToCell(row, col) {
+  const forced = forcedMode(row, col);
+  if (forced) mode = forced;
+  focusCell(row, col);
 }
 
 function focusCell(row, col) {
@@ -232,13 +258,18 @@ function updateHighlight() {
 
 function updateModeIndicator() {
   const indicator = document.getElementById('mode-indicator');
+  const locked = grid.length > 0 && forcedMode(currentRow, currentCol) === mode;
+  const lock = locked ? ' 🔒' : '';
   if (mode === 'row') {
-    indicator.textContent = 'מצב: שורה ↔';
+    indicator.textContent = 'מצב: שורה ↔' + lock;
     indicator.classList.remove('col-mode');
   } else {
-    indicator.textContent = 'מצב: עמודה ↕';
+    indicator.textContent = 'מצב: עמודה ↕' + lock;
     indicator.classList.add('col-mode');
   }
+  indicator.title = locked
+    ? (mode === 'row' ? 'התא יכול להיות רק במילה אופקית' : 'התא יכול להיות רק במילה אנכית')
+    : '';
 }
 
 // ===== Source Frame Capture =====
@@ -1209,6 +1240,7 @@ function clueCountOf(kind, index) {
 }
 
 function updateActiveDefinition() {
+  updateModeIndicator(); // the 🔒 depends on the cursor's cell
   markLineProblems();
   syncSelectedClue();
   refreshHintBox();

@@ -202,6 +202,17 @@ body.resizing iframe {
   transition: all 0.2s ease;
 }
 
+/* Space pressed on a cell whose word can only run one way */
+.mode-indicator.locked-flash {
+  animation: mode-locked 0.4s ease;
+}
+
+@keyframes mode-locked {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-6px); }
+  75% { transform: translateX(6px); }
+}
+
 .mode-indicator.col-mode {
   background: #e8f5e9;
   color: #2e7d32;
