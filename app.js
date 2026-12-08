@@ -17,6 +17,7 @@ document.addEventListener('DOMContentLoaded', () => {
   setupDefinitions();
   setupLayout();
   setupHints();
+  setupUndo();
   focusCell(0, 0);
 });
 
@@ -78,12 +79,22 @@ function createGrid() {
 function handleKeyDown(e) {
   const cell = grid[currentRow][currentCol];
 
+  // Ctrl/Cmd shortcuts: undo / redo (by physical key, so they also work on
+  // a Hebrew layout); others are left to the browser
+  if (e.ctrlKey || e.metaKey) {
+    if (e.code === 'KeyZ' && !e.shiftKey) { e.preventDefault(); undo(); }
+    else if (e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey)) { e.preventDefault(); redo(); }
+    return;
+  }
+
   // Hebrew letter input (א-ת; final forms are stored as regular letters,
   // as crosswords write them: ם→מ, ן→נ, ץ→צ, ף→פ, ך→כ)
   if (isHebrewLetter(e.key)) {
     e.preventDefault();
-    cell.textContent = normalizeHebrew(e.key);
-    cell.classList.remove('black');
+    withUndo(() => {
+      cell.textContent = normalizeHebrew(e.key);
+      cell.classList.remove('black');
+    });
     advanceCursor();
     return;
   }
@@ -91,8 +102,10 @@ function handleKeyDown(e) {
   // Dot → black cell
   if (e.key === '.') {
     e.preventDefault();
-    cell.textContent = '';
-    cell.classList.add('black');
+    withUndo(() => {
+      cell.textContent = '';
+      cell.classList.add('black');
+    });
     advanceCursor();
     return;
   }
@@ -114,15 +127,17 @@ function handleKeyDown(e) {
   // Backspace → clear or retreat
   if (e.key === 'Backspace') {
     e.preventDefault();
-    if (cell.textContent || cell.classList.contains('black')) {
-      cell.textContent = '';
-      cell.classList.remove('black');
-    } else {
-      retreatCursor();
-      const prevCell = grid[currentRow][currentCol];
-      prevCell.textContent = '';
-      prevCell.classList.remove('black');
-    }
+    withUndo(() => {
+      if (cell.textContent || cell.classList.contains('black')) {
+        cell.textContent = '';
+        cell.classList.remove('black');
+      } else {
+        retreatCursor();
+        const prevCell = grid[currentRow][currentCol];
+        prevCell.textContent = '';
+        prevCell.classList.remove('black');
+      }
+    });
     updateActiveDefinition();
     return;
   }
@@ -130,8 +145,10 @@ function handleKeyDown(e) {
   // Delete → clear current cell
   if (e.key === 'Delete') {
     e.preventDefault();
-    cell.textContent = '';
-    cell.classList.remove('black');
+    withUndo(() => {
+      cell.textContent = '';
+      cell.classList.remove('black');
+    });
     updateActiveDefinition();
     return;
   }
@@ -480,6 +497,101 @@ function setStatus(text, isError = false) {
   el.classList.toggle('error', isError);
 }
 
+// ===== Undo / redo, clean =====
+// Every change to the grid (a letter, a black cell, a deletion, cleaning the
+// puzzle) is recorded as the grid before it, with the cursor and mode at the
+// time, so undo returns to where the change was made. Loading a puzzle
+// starts a fresh history.
+const UNDO_LIMIT = 500;
+const undoStack = [];
+const redoStack = [];
+
+function gridSnapshot() {
+  return {
+    cells: grid.map(row => row.map(c => (c.classList.contains('black') ? BLACK_CHAR : c.textContent))),
+    row: currentRow,
+    col: currentCol,
+    mode,
+  };
+}
+
+function sameCells(a, b) {
+  return a.cells.every((row, r) => row.every((v, c) => v === b.cells[r][c]));
+}
+
+function applySnapshot(snap) {
+  snap.cells.forEach((row, r) => row.forEach((v, c) => {
+    const cell = grid[r][c];
+    cell.classList.toggle('black', v === BLACK_CHAR);
+    cell.textContent = v === BLACK_CHAR ? '' : v;
+  }));
+  mode = snap.mode;
+  focusCell(snap.row, snap.col);
+}
+
+// Run a grid change; record it if it changed anything
+function withUndo(change) {
+  const before = gridSnapshot();
+  change();
+  if (sameCells(before, gridSnapshot())) return;
+  undoStack.push(before);
+  if (undoStack.length > UNDO_LIMIT) undoStack.shift();
+  redoStack.length = 0;
+  updateUndoButton();
+}
+
+function undo() {
+  if (!undoStack.length) return;
+  redoStack.push(gridSnapshot());
+  applySnapshot(undoStack.pop());
+  updateUndoButton();
+}
+
+function redo() {
+  if (!redoStack.length) return;
+  undoStack.push(gridSnapshot());
+  applySnapshot(redoStack.pop());
+  updateUndoButton();
+}
+
+function clearUndoHistory() {
+  undoStack.length = 0;
+  redoStack.length = 0;
+  updateUndoButton();
+}
+
+function updateUndoButton() {
+  const btn = document.getElementById('undo-btn');
+  if (btn) btn.disabled = undoStack.length === 0;
+}
+
+// Clear every letter and black cell (the definitions stay); undoable
+function cleanPuzzle() {
+  withUndo(() => {
+    for (const row of grid) {
+      for (const cell of row) {
+        cell.textContent = '';
+        cell.classList.remove('black');
+      }
+    }
+  });
+  selectedClue = null;
+  focusCell(0, 0);
+  setStatus('התשבץ נוקה — ↶ בטל (Ctrl+Z) מחזיר אותו');
+}
+
+function setupUndo() {
+  document.getElementById('undo-btn').addEventListener('click', () => {
+    undo();
+    refocusGrid();
+  });
+  document.getElementById('clean-btn').addEventListener('click', () => {
+    cleanPuzzle();
+    refocusGrid();
+  });
+  updateUndoButton();
+}
+
 function reportError(message, err) {
   console.error(message, err);
   setStatus(`⚠️ ${message}`, true);
@@ -807,8 +919,9 @@ function restoreState(data) {
   extractedText.textContent = data.definitions || '';
   updateDefinitions('list');
 
-  // Reset cursor to top-right
+  // Reset cursor to top-right; a loaded puzzle starts a fresh undo history
   focusCell(0, 0);
+  clearUndoHistory();
 }
 
 // ===== Definitions List =====

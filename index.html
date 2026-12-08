@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>תשבץ ריק - דף עבודה</title>
-  <link rel="stylesheet" href="style.css?v=a35811a5">
+  <link rel="stylesheet" href="style.css?v=223350d8">
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 </head>
 <body>
@@ -52,6 +52,8 @@
           <button id="save-btn" class="file-btn save-btn">💾 שמור</button>
           <button id="load-btn" class="file-btn load-btn">📂 טען</button>
           <button id="folder-btn" class="file-btn load-btn" title="בחירת תיקיית השמירה">📁 תיקייה</button>
+          <button id="undo-btn" class="file-btn load-btn" title="ביטול השינוי האחרון בתשבץ (Ctrl+Z; חזרה: Ctrl+Y)">↶ בטל</button>
+          <button id="clean-btn" class="file-btn load-btn" title="ניקוי כל האותיות והתאים השחורים (ההגדרות נשארות; ניתן לבטל)">🧹 נקה</button>
           <input type="file" id="load-input" accept=".json" hidden>
         </div>
         <div id="file-status" class="file-status" role="status" aria-live="polite"></div>
@@ -86,6 +88,6 @@
   </dialog>
 
   <script src="definitions.js?v=a7acbd7c"></script>
-  <script src="app.js?v=63c4eabb"></script>
+  <script src="app.js?v=e897c9af"></script>
 </body>
 </html>

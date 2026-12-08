@@ -61,6 +61,11 @@ The window is split into three side-by-side columns (RTL, right to left):
 | **Backspace** | Clears the current cell, or retreats and clears if already empty |
 | **Delete** | Clears the current cell without moving |
 | **Tab / Shift+Tab** | Advance / retreat the cursor |
+| **Ctrl+Z** / **↶ בטל** | Undo the last grid change (letter, black cell, deletion, cleaning); the cursor and mode return to where it was made |
+| **Ctrl+Y** / **Ctrl+Shift+Z** | Redo |
+| **🧹 נקה** | Clear all letters and black cells (the definitions stay); undoable |
+
+Undo/redo shortcuts go by the physical key, so they work on a Hebrew keyboard layout too (other Ctrl/Cmd shortcuts are left to the browser and never type a letter). The history keeps the last 500 changes; loading a puzzle starts a fresh history.
 
 ### Cursor auto-advance
 
