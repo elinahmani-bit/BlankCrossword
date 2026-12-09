@@ -46,6 +46,22 @@ A generated puzzle follows the same rules the app already checks (`lineProblem`)
   - *full* — every form, used only to complete the grid.
 - The output is one word per line with its score. `data/` is added to `.gitignore`.
 
+**Status: done.** Run `python3 tools/build-wordlist.py` (about 2 s). It needs:
+- Hspell (`sudo apt install hspell`);
+- `data/he_freq_50k.txt`, the [FrequencyWords](https://github.com/hermitdave/FrequencyWords) Hebrew list from OpenSubtitles 2018 (CC-BY-SA 4.0). The script prints the download command if the file is missing.
+
+What it found:
+- **Hspell format:** the dictionary is Hspell's "wzip" format in ISO-8859-8. Letters are appended to the current word; a number ends a word and says how many letters to remove before the next one. Decoding gives 469,509 forms, the same count as `hebrew.wgz.sizes`.
+- **Prefixes are not included:** Hspell stores ו/ה/ב/ל/מ/ש/כ separately, and they are left out on purpose. Only 6% of newspaper answers have a prefix.
+- **Coverage of the 1,539 newspaper answers:** 60% are in Hspell as-is, 6% with a prefix, and 34% are missing. The missing ones are almost all place names, people, foreign words and phrases (חרקוב, קרויצר, מתנבסתר). The 1,326 known answers are added with score ≥ 50.
+- **Result:**
+  - `data/words.txt`: 463,857 words in total, 24,707 of them common (score 21–67).
+  - Common words by length: 2: 249 · 3: 1,829 · 4: 6,297 · 5: 8,676 · 6: 5,129 · 7: 1,810 · 8: 501 · 9+: 216.
+  - `data/known-clues.tsv`: 1,365 real answer/clue pairs, to use as style examples in step 4.
+- **Spot-check:**
+  - Common words are everyday Hebrew (קפיצה, רפואה, מאסר, עמית).
+  - Words only in the full tier are valid but awkward inflections (המחישיני, הושחלנו), so the filler should use them only as a last resort.
+
 ### 2. Black-cell pattern (`generator/pattern.py`)
 
 - Place black cells at random, one at a time, keeping every rule after each step, until there are 26–34.
@@ -100,7 +116,7 @@ A blank crossword is fair only if the clues and the rules lead to one grid.
 
 | # | Step | Done when |
 |---|---|---|
-| 1 | Word list: Hspell extraction, normalization, frequency scores | `data/words.txt` exists; spot-check of 100 random words looks right |
+| 1 ✅ | Word list: Hspell extraction, normalization, frequency scores | `data/words.txt` exists; spot-check of 100 random words looks right |
 | 2 | Pattern generator + tests | 1,000 patterns, all obey the rules; length mix close to the table above |
 | 3 | Grid filler + tests | 20 runs: every row and column word is in the list, no word repeats, median time < 10 s |
 | 4 | Clue generation + leak check | 5 generated puzzles read naturally; no clue leaks its answer |
