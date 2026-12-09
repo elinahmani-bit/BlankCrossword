@@ -12,7 +12,8 @@ Output, one word per line, sorted by score (highest first):
   word<TAB>score<TAB>sources
   - word: Hebrew letters only, final letters written as regular letters, 2-12 letters.
   - score: 0-100. 10*log10(frequency count); 0 when the word isn't in the frequency
-    list; known answers get at least KNOWN_SCORE.
+    list; known answers get at least KNOWN_SCORE (the bottom of the common tier,
+    so a new puzzle doesn't lean on answers that were already solved).
   - sources: h = Hspell, k = a known answer from a solved puzzle.
 Words with score > 0 form the "common" tier; all words form the "full" tier.
 
@@ -34,7 +35,7 @@ HSPELL = '/usr/share/hspell/hebrew.wgz'
 FINALS = str.maketrans('םןץףך', 'מנצפכ')
 HEBREW_WORD = re.compile(r'^[א-ת]+$')
 MIN_LEN, MAX_LEN = 2, 12
-KNOWN_SCORE = 50
+KNOWN_SCORE = 21  # the lowest score in the frequency list: kept in the common tier, but not preferred
 
 
 def normalize(word):

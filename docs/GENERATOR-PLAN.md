@@ -53,7 +53,7 @@ A generated puzzle follows the same rules the app already checks (`lineProblem`)
 What it found:
 - **Hspell format:** the dictionary is Hspell's "wzip" format in ISO-8859-8. Letters are appended to the current word; a number ends a word and says how many letters to remove before the next one. Decoding gives 469,509 forms, the same count as `hebrew.wgz.sizes`.
 - **Prefixes are not included:** Hspell stores ו/ה/ב/ל/מ/ש/כ separately, and they are left out on purpose. Only 6% of newspaper answers have a prefix.
-- **Coverage of the 1,539 newspaper answers:** 60% are in Hspell as-is, 6% with a prefix, and 34% are missing. The missing ones are almost all place names, people, foreign words and phrases (חרקוב, קרויצר, מתנבסתר). The 1,326 known answers are added with score ≥ 50.
+- **Coverage of the 1,539 newspaper answers:** 60% are in Hspell as-is, 6% with a prefix, and 34% are missing. The missing ones are almost all place names, people, foreign words and phrases (חרקוב, קרויצר, מתנבסתר). The 1,326 known answers are added; those not in the frequency list get score 21, the bottom of the common tier (it was 50 at first; see step 3).
 - **Result:**
   - `data/words.txt`: 463,857 words in total, 24,707 of them common (score 21–67).
   - Common words by length: 2: 249 · 3: 1,829 · 4: 6,297 · 5: 8,676 · 6: 5,129 · 7: 1,810 · 8: 501 · 9+: 216.
@@ -110,6 +110,26 @@ What it found:
 - Time limit of about 5 s per pattern. If the limit is reached, generate a new pattern (step 2) and try again, up to about 30 s in total.
 - A cell between black cells in one direction (a "one-way" cell) only needs to be part of a word the other way. This is handled naturally, because only runs of 2+ cells are slots.
 
+**Status: done.** `python3 -m generator.fill [seed]` prints a filled puzzle.
+
+- **Filling is easy.** Hebrew without niqqud is dense: the common tier alone (24,707 words) fills a pattern in a median of 0.03 s (at most 0.14 s over 20 puzzles), almost always on the first pattern. So the full tier isn't used: `WordList.load()` loads the common tier by default, and the effort goes into word *quality* instead of speed.
+- **What was implemented** (as planned above, with these details):
+  - the bitset index is Python big ints, built once in about 0.3 s;
+  - ties in the slot order are broken by slot order, not crossings (no need, given the speed);
+  - **Breadth:** at most 30 candidates per slot (the 30 most preferred), so a hopeless pattern is abandoned quickly;
+  - **Time limit** per pattern is 2 s (instead of 5 s), 30 s in total.
+- **Word quality.** The first fills had two problems, both fixed:
+  1. *Too many answers from solved puzzles* (about 21 per puzzle). They had score 50, above most ordinary words. `tools/build-wordlist.py` now gives known answers that aren't in the frequency list score 21, the bottom of the common tier. Now about 6 per puzzle.
+  2. *Function words* (את, לא, אני, זה…) ranked highest, because the frequency list comes from subtitles. The newspaper's short answers are content words (בצר, תבן, רז, יקב), and the rare function word is clued by another meaning (את = "כלי חפירה"). The ~70 words with score ≥ 55 now get the priority of an average word (`TOP_SCORE` / `TOP_PRIORITY` in `fill.py`). They stay allowed, but no longer dominate.
+- **Variety:** the candidate order adds Gaussian noise (σ = 15) to the priority. Over 20 puzzles, the most repeated words are real short words (מת, ועד, דם, גם), each in at most 4 puzzles.
+- **Tests** (`tests/test_fill.py`, all 20 runs):
+  - every row and column word, read straight from the grid, is in the list;
+  - no word repeats in a puzzle;
+  - the grid matches its pattern, with no final letters;
+  - every puzzle is different, and a seed reproduces its puzzle;
+  - there are also small hand-made cases: a fill that is impossible, and a word square whose only fill repeats its words.
+- **Possible improvement:** many answers are verb forms (תילחמי, תחליטו). The newspaper prefers nouns and names. Hspell's `hebrew.wgz.desc` has the part of speech of each form, so the filler could prefer nouns. Since filling is so easy, it can afford that.
+
 ### 4. Clues (`hint-server.py`)
 
 - One `claude -p` call for the whole puzzle, using the same setup as hints (model `opus`, no tools, JSON output with a schema):
@@ -148,7 +168,7 @@ A blank crossword is fair only if the clues and the rules lead to one grid.
 |---|---|---|
 | 1 ✅ | Word list: Hspell extraction, normalization, frequency scores | `data/words.txt` exists; spot-check of 100 random words looks right |
 | 2 ✅ | Pattern generator + tests | 1,000 patterns, all obey the rules; length mix close to the table above |
-| 3 | Grid filler + tests | 20 runs: every row and column word is in the list, no word repeats, median time < 10 s |
+| 3 ✅ | Grid filler + tests | 20 runs: every row and column word is in the list, no word repeats, median time < 10 s |
 | 4 | Clue generation + leak check | 5 generated puzzles read naturally; no clue leaks its answer |
 | 5 | `/generate` endpoint + 🎲 button + loading into the app | Playwright: generate → puzzle shown → save and load again |
 | 6 | ✔ בדוק / reveal + `solution` in the file format | Playwright tests for check and reveal |
