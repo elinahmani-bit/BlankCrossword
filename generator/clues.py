@@ -230,7 +230,7 @@ if __name__ == '__main__':
     os.makedirs(os.path.join(ROOT, 'data', 'samples'), exist_ok=True)
     path = os.path.join(ROOT, 'data', 'samples', f'seed-{seed}.json')
     with open(path, 'w', encoding='utf-8') as f:
-        json.dump({'version': 2, 'grid': [''.join('.' if b else '_' for b in row) for row in pat],
+        json.dump({'version': 2, 'grid': ['_' * len(row) for row in pat],   # blank: to be solved
                    'solution': F.solution_rows(pat, filled),
                    'definitions': definitions_text(clues), 'generated': {'seed': seed}},
                   f, ensure_ascii=False, indent=2)

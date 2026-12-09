@@ -251,6 +251,28 @@ body.resizing iframe {
   color: #888;
 }
 
+/* 🔍 explanation toggle (a debugging aid), inside the shortcut line */
+.explain-btn {
+  font: inherit;
+  color: inherit;
+  padding: 1px 6px;
+  background: transparent;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.explain-btn:hover {
+  color: #555;
+  border-color: #999;
+}
+
+.explain-btn.active {
+  color: #8a4b00;
+  background: #fff3cd;
+  border-color: #f0c060;
+}
+
 /* ===== Save/Load Buttons ===== */
 .file-buttons {
   display: flex;
@@ -625,15 +647,6 @@ body.resizing iframe {
   padding: 0 4px;
 }
 
-.defs-footer .defs-tab.explain-btn {
-  flex: 0 0 auto;
-  padding: 0 10px;
-}
-
-.defs-tab.explain-btn.active {
-  background: #fff3cd;
-  border-color: #f0c060;
-}
 
 .hint-box {
   flex-shrink: 0;

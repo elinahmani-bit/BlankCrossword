@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>תשבץ ריק - דף עבודה</title>
-  <link rel="stylesheet" href="style.css?v=7be12b8e">
+  <link rel="stylesheet" href="style.css?v=148fa797">
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 </head>
 <body>
@@ -35,7 +35,6 @@
           <button type="button" class="defs-tab" data-view="text" role="tab">✏️ טקסט</button>
         </div>
         <button type="button" id="hint-btn" class="defs-tab hint-btn" title="רמז למילה שתחת הסמן (לחיצה נוספת = רמז חזק יותר)">💡 רמז</button>
-        <button type="button" id="explain-btn" class="defs-tab explain-btn" title="הסבר: כיצד התא שתחת הסמן מותאם להגדרה (גם מקש ?)" aria-label="הסבר">🔍</button>
       </div>
     </div>
 
@@ -50,7 +49,7 @@
       </div>
       <div class="controls">
         <div id="mode-indicator" class="mode-indicator">מצב: שורה ↔</div>
-        <div class="hint">רווח = החלפת מצב &nbsp;|&nbsp; נקודה = תא שחור &nbsp;|&nbsp; ? = הסבר</div>
+        <div class="hint">רווח = החלפת מצב &nbsp;|&nbsp; נקודה = תא שחור &nbsp;|&nbsp; <button type="button" id="explain-btn" class="explain-btn" title="הסבר: כיצד התא שתחת הסמן מותאם להגדרה (כלי ניפוי; גם מקש ?)">🔍 ? = הסבר</button></div>
         <div id="solve-buttons" class="solve-buttons" hidden>
           <button id="check-btn" class="file-btn save-btn" title="בדיקה מול הפתרון: אותיות ותאים שחורים שגויים מסומנים באדום">✔ בדוק</button>
           <button id="reveal-letter-btn" class="file-btn load-btn" title="גילוי התא שתחת הסמן">🔤 גלה אות</button>
