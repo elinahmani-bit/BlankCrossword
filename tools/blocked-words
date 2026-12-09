@@ -1,0 +1,62 @@
+# Words never used in generated puzzles: vulgar, sexual or offensive forms
+# that come from the subtitle frequency list. One word per line, exact form
+# (final letters may be written either way). Lines starting with # are comments.
+# Only exact words are removed, so innocent words that contain them stay
+# (מזון, חזיון, אחראי, אנסה = "I'll try").
+# Rebuild after editing: python3 tools/build-wordlist.py
+
+שרמוטה
+שרמוטות
+מחורבן
+מחורבנת
+מחורבנים
+מחורבנות
+זונה
+זונות
+זונת
+זיון
+זיונים
+זיוני
+זיין
+זיינת
+זיינתי
+זיינו
+תזיין
+אזיין
+יזיין
+נזיין
+מזיין
+מזיינת
+מזיינים
+מזדיין
+מזדיינת
+מזדיינים
+מזדיינות
+חרא
+כוסית
+מניאק
+מניאקים
+מניאקית
+בולבול
+בולבולים
+כושי
+כושים
+כושית
+הומו
+סקס
+סקסי
+סקסית
+סקסיים
+סקסיות
+אונס
+אונסים
+אנס
+אנסו
+אנסים
+אנסת
+אנסתי
+נאנס
+נאנסה
+נאנסתי
+פרחה
+חלאה

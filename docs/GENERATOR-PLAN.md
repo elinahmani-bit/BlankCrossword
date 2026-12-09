@@ -141,6 +141,39 @@ What it found:
 - Clues that fail a check are requested again in a second, smaller call.
 - The clues are assembled into definitions text in the newspaper format (`אופקי:` / `א. … / …`, `אנכי:` / `1. … / …`). The existing parser (`definitions.js`) then reads it unchanged.
 
+**Status: done.** The code is in `generator/clues.py`, not in `hint-server.py`; the helper will call it in step 5. `generator/claude_cli.py` runs `claude -p` (no tools, no saved session, JSON schema), and the helper can share it.
+
+`python3 -m generator.clues [seed]` generates a puzzle, writes its clues (a real Claude call), prints them, and saves the puzzle to `data/samples/seed-<n>.json` (git-ignored).
+
+- **The prompt:**
+  - Answers are sent numbered, with their final letter restored (שמ → שם), so they read as normal Hebrew.
+  - The system prompt describes the newspaper's style:
+    - short clues;
+    - a clue matching the answer's grammatical form (תחליטו → "תכריעו");
+    - another meaning for a function word (את → "כלי חפירה");
+    - tags such as (עגה) only when they help;
+    - every clue different;
+    - clean, family-newspaper clues.
+  - It adds 40 random real clues from `data/known-clues.tsv` as style examples, leaving out this puzzle's own answers.
+- **Checks on each clue** (`clue_problem`, plus a repeat check):
+  - not empty, at most 60 characters, no `/`;
+  - nothing the parser could read as a line label ("ב." or "3.");
+  - no word of the clue is the answer, contains it (answers of 3+ letters), or is the answer with prefixes (ו/ה/ב/ל/מ/ש/כ), with final letters normalized;
+  - not the same as another clue in the puzzle, ignoring punctuation.
+
+  Failed answers are asked again, alone, up to 2 more times. A clue that still fails is kept and logged.
+- **Round trip:** a test runs the app's real parser (`definitions.js`, through Node) on the definitions text of 5 generated puzzles. Every line is recognized and every clue comes back exactly, including commas, parentheses and ר"ת.
+- **Result on 6 real puzzles:**
+  - **Quality:** no clue leaked its answer. The clues read naturally:
+    - the grammatical form matches (צנחו → "קפצו ממטוס", נישאתי → "התחתנתי");
+    - they show real knowledge (קולונל → "אלוף משנה", פתור → "עירו של בלעם", קינן → "בן אנוש (מקראי)");
+    - function words get clever clues (וו → "מתלה למעיל", כפי → "כמו ש-").
+  - **Cost and time:** $0.07–0.27 and 31–42 s per puzzle, in one call. The cost varies, probably with Claude's prompt cache.
+  - **Mistakes:** occasional factual slips (נרי → "הפתילייה שלי", which is a different object). Solving aids (step 6) will cover these.
+- **Fixes made after the first five puzzles:**
+  - *Vulgar answers* came from the subtitle frequency list (שרמוטה, מחורבנות). They are now removed by `tools/blocked-words`: 55 exact forms, reviewed so that innocent words containing them stay (מזון, חזיון, אחראי, אנסה). Edit the list and rebuild the word list to extend it. Mild slang (מזורגגת) stays, tagged (עגה) like in the newspaper.
+  - *Repeated clues* in one puzzle (ירו and תירו were both "פתחו באש") are now rejected and asked again.
+
 ### 5. Fairness check (optional, later)
 
 A blank crossword is fair only if the clues and the rules lead to one grid.
@@ -169,7 +202,7 @@ A blank crossword is fair only if the clues and the rules lead to one grid.
 | 1 ✅ | Word list: Hspell extraction, normalization, frequency scores | `data/words.txt` exists; spot-check of 100 random words looks right |
 | 2 ✅ | Pattern generator + tests | 1,000 patterns, all obey the rules; length mix close to the table above |
 | 3 ✅ | Grid filler + tests | 20 runs: every row and column word is in the list, no word repeats, median time < 10 s |
-| 4 | Clue generation + leak check | 5 generated puzzles read naturally; no clue leaks its answer |
+| 4 ✅ | Clue generation + leak check | 5 generated puzzles read naturally; no clue leaks its answer |
 | 5 | `/generate` endpoint + 🎲 button + loading into the app | Playwright: generate → puzzle shown → save and load again |
 | 6 | ✔ בדוק / reveal + `solution` in the file format | Playwright tests for check and reveal |
 | 7 | Light fairness check, difficulty setting | — |
@@ -196,7 +229,7 @@ This is a rough estimate, based on similar features earlier in this project.
 ### Running it (per generated puzzle)
 
 - **Grid:** free, runs locally in a few seconds.
-- **Clues:** one `opus` call, about 3–5 thousand input tokens and 2–3 thousand output tokens, taking about 30–60 s. That is roughly the cost of a few 💡 hints. A retry for rejected clues adds a smaller second call.
+- **Clues:** one `opus` call. Measured in step 4: $0.07–0.27 and 31–42 s per puzzle. A retry for rejected clues adds a smaller call.
 
 ## Risks
 
