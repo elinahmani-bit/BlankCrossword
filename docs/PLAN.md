@@ -25,12 +25,12 @@ The window is split into three side-by-side columns (RTL, right to left):
 │ ...                │  א. … / …          │                      │
 │ ל [ ][ ][ ]   [ ]  │ אנכי               │                      │
 │                    │  1. … / …          │                      │
-│ Mode: שורה ↔       │                    │  [🔍 Extract Text]   │
+│ Mode: שורה ↔       │                    │ [🔍 Extract][🎲 New] │
 │ 💾 📂 📁           │                    │                      │
 └────────────────────┴────────────────────┴──────────────────────┘
 ```
 
-- **Newspaper** (right, widest flexible column) — embedded newspaper page and the OCR button.
+- **Newspaper** (right, widest flexible column) — embedded newspaper page, the OCR button and 🎲 (a new generated puzzle, see below).
 - **Definitions** (middle, flexible) — parsed definitions list, or the raw OCR text for corrections. Shows a hint until text is extracted or a puzzle is loaded.
 - **Crossword grid** (left) — 12×12 interactive grid, mode indicator, Save/Load.
 
@@ -153,7 +153,20 @@ Which version of the app runs:
 - **https://elinahmani-bit.github.io/BlankCrossword/ is the pushed version.** It can use the helper too, while the helper runs on the same PC.
 - The browser keeps remembered settings (save folder, column widths) per address, so they are set once for each.
 
-Security: the helper listens on 127.0.0.1 only, accepts requests only from the app's origins (`https://elinahmani-bit.github.io`, `http://localhost:8000`; more via `HINT_ORIGINS`), accepts only a validated clue + pattern (never a free-form prompt), and runs Claude with no tools and no saved session. Chrome may ask once to allow the page to access devices on the local network.
+Security: the helper listens on 127.0.0.1 only, accepts requests only from the app's origins (`https://elinahmani-bit.github.io`, `http://localhost:8000`; more via `HINT_ORIGINS`), accepts only a validated clue + pattern or a generate request (at most a seed), never a free-form prompt, and runs Claude with no tools and no saved session. Chrome may ask once to allow the page to access devices on the local network.
+
+## New puzzles (🎲 צור תשבץ)
+
+The helper can also build a whole new puzzle (design and results: [GENERATOR-PLAN.md](GENERATOR-PLAN.md)):
+
+- **🎲 צור תשבץ** (next to 🔍 חלץ טקסט) asks the helper (`POST /generate`). It takes about 30–60 s, shown as a seconds counter on the button and in the status line.
+  - The helper chooses a black-cell pattern shaped like the newspaper's and fills it with words from its local word list (`data/words.txt`, built by `python3 tools/build-wordlist.py`, which needs Hspell). That part takes well under a second.
+  - One `claude -p` call then writes the clues, at about $0.07–0.27 per puzzle.
+- **What arrives:** the clues as definitions text, in the newspaper's layout, plus the solution. The grid starts empty, like a newspaper puzzle, and everything else (hints, 🔍, undo, save) works as usual.
+- **Asking first:** if a puzzle or definitions are on the screen, a dialog asks before replacing them.
+- **File name:** Save then suggests `generated-<date>-<seed>.json`, so the previous puzzle's file isn't overwritten by accident.
+- **Errors:** if the helper isn't running (or the word list is missing), the status line says so.
+- **One at a time:** the helper generates one puzzle at a time. A second request gets "already generating".
 
 
 
@@ -180,6 +193,7 @@ Puzzles are stored as JSON files in a folder the user chooses — intended to be
 - `horizontal` / `vertical` list each row (א–ל) / column (1–12) with its words: the k-th word (run of 2+ cells between end-of-word cells) is paired with the k-th clue. Answers are in Hebrew reading order — a row's word starts at its rightmost cell, a column's at its top cell. `cells` gives column numbers (rows) or row letters (columns). Unmatched clues get an empty answer; unmatched words an empty clue.
 - `grid` has one string per row, column 1 first (so it reads right-to-left like the board); `.` = end-of-word cell, `_` = empty cell.
 - On load, **`grid` and `definitions` are the source of truth**; the word lists are derived on save for reading. Version-1 files (`{ definitions, grid: [[cell, ...]] }`) still load.
+- Generated puzzles also have `"solution"` (12 strings like `grid`, letters and `.`, no empty cells) and `"generated": { "seed", "date" }`. They are kept when the puzzle is saved and loaded again, and are absent in newspaper puzzles.
 
 ## Deployment
 

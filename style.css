@@ -443,7 +443,32 @@ body.resizing iframe {
   border-radius: 12px;
 }
 
-/* ===== Extract Button ===== */
+/* ===== Extract / Generate Buttons ===== */
+.source-actions {
+  display: flex;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.source-actions > button {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.extract-btn.generate-btn {
+  background: #6a1b9a;
+}
+
+.extract-btn.generate-btn:hover:not(:disabled) {
+  background: #4a148c;
+}
+
+.dialog-text {
+  max-width: 340px;
+  line-height: 1.6;
+  margin-bottom: 16px;
+}
+
 .extract-btn {
   flex-shrink: 0;
   white-space: nowrap;

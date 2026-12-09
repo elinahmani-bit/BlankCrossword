@@ -136,8 +136,9 @@ def clue_problem(answer, clue):
 
 
 def _same(clue):
-    """Clues that differ only in spacing and punctuation count as the same."""
-    return _letters(clue)
+    """Clues that differ only in spacing, punctuation or final letter forms
+    count as the same (digits and Latin letters do count: "Zn", "מספר 3")."""
+    return re.sub(r'[\W_]+', '', clue.translate(TO_REGULAR)).casefold()
 
 
 def clean_clue(clue):

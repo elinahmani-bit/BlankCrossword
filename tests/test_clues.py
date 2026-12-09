@@ -117,6 +117,13 @@ class TestWriteClues(unittest.TestCase):
         self.assertIn('יקב', fake.calls[1][1])
         self.assertNotIn('שבת', fake.calls[1][1])
 
+    def test_clues_differing_in_numbers_are_not_repeats(self):
+        numbers = iter(['1', '12', '123', '1234'])
+        fake = FakeClaude(lambda a: f'הגדרה מספר {next(numbers)}')
+        clues, _ = C.write_clues(self.filled, random.Random(1), run=fake)
+        self.assertEqual(len(fake.calls), 1)
+        self.assertEqual(len(set(clues.values())), 4)
+
     def test_examples_exclude_this_puzzles_answers(self):
         fake = FakeClaude(lambda a: 'הגדרה')
         C.write_clues(self.filled, random.Random(1), run=fake)

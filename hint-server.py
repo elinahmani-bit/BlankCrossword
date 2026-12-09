@@ -8,22 +8,33 @@ and returns ranked candidate answers plus a nudge.
 
     python3 hint-server.py            # then open http://127.0.0.1:8765
 
+It also generates new puzzles (POST /generate): a black-cell pattern and a fill
+from the local word list (generator/, data/words.txt), and clues from one
+`claude -p` call. See docs/GENERATOR-PLAN.md.
+
 It also serves the app itself at that address, so the page and the helper
 share one origin (a page opened by double-clicking index.html has a "null"
 origin, which the helper refuses: sandboxed frames on any website have it too).
 
 Security: listens on 127.0.0.1 only; accepts requests only from the app's
-origins; accepts only a clue + letter pattern (validated), never a free-form
-prompt; Claude runs with no tools and no saved session.
+origins; accepts only a clue + letter pattern (validated), or a generate
+request (at most a seed), never a free-form prompt; Claude runs with no tools
+and no saved session.
 """
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from generator import claude_cli
+from generator import clues as gen_clues
+from generator import fill as gen_fill
 
 HOST = '127.0.0.1'
 PORT = int(os.environ.get('HINT_PORT', '8765'))
@@ -137,23 +148,13 @@ def user_prompt(clue, pattern, anchor, lengths):
     return f'Clue: "{clue}"\nPattern: {pattern} ({say_lengths(lengths)} letters: {where})'
 
 
+def run_claude(system, user, schema):
+    """The Claude call (looked up at call time, so tests can replace it)."""
+    return claude_cli.run_claude(system, user, schema, model=MODEL, timeout=TIMEOUT_S)
+
+
 def ask_claude(clue, pattern, anchor, lengths):
-    claude = shutil.which('claude')
-    if not claude:
-        raise RuntimeError('claude command not found')
-    user = user_prompt(clue, pattern, anchor, lengths)
-    proc = subprocess.run(
-        [claude, '-p', '--model', MODEL, '--tools', '', '--no-session-persistence',
-         '--output-format', 'json', '--system-prompt', SYSTEM_PROMPT,
-         '--json-schema', json.dumps(SCHEMA), user],
-        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TIMEOUT_S,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f'claude exited with {proc.returncode}: {proc.stderr.strip()[:300]}')
-    out = json.loads(proc.stdout)
-    if out.get('is_error'):
-        raise RuntimeError(str(out.get('result'))[:300])
-    data = out.get('structured_output') or json.loads(out.get('result') or '{}')
+    data, cost = run_claude(SYSTEM_PROMPT, user_prompt(clue, pattern, anchor, lengths), SCHEMA)
     candidates = []
     seen = set()
     for c in data.get('candidates', []):
@@ -162,7 +163,41 @@ def ask_claude(clue, pattern, anchor, lengths):
             seen.add(ans)
             candidates.append({'answer': ans, 'confidence': c.get('confidence', 'low')})
     return {'nudge': str(data.get('nudge', ''))[:400], 'candidates': candidates[:8],
-            'cost_usd': out.get('total_cost_usd')}
+            'cost_usd': cost}
+
+
+# ----- Puzzle generation -----
+_words = None
+_words_lock = threading.Lock()
+_generate_lock = threading.Lock()   # one generation at a time
+MAX_SEED = 10 ** 9
+
+
+def word_list():
+    """The generator's word list, loaded once (about 0.3 s)."""
+    global _words
+    with _words_lock:
+        if _words is None:
+            if not os.path.exists(gen_fill.WORDS_PATH):
+                raise FileNotFoundError('word list missing: run python3 tools/build-wordlist.py')
+            _words = gen_fill.WordList.load()
+        return _words
+
+
+def generate_puzzle(seed):
+    """A new puzzle: {definitions, solution, seed, cost_usd, seconds}."""
+    start = time.monotonic()
+    rng = random.Random(seed)
+    pattern, filled, _ = gen_fill.generate_filled(word_list(), rng)
+    clues, cost = gen_clues.write_clues(
+        filled, rng, run=run_claude, log=lambda m: print(f'    {m}', file=sys.stderr))
+    return {
+        'definitions': gen_clues.definitions_text(clues),
+        'solution': gen_fill.solution_rows(pattern, filled),
+        'seed': seed,
+        'cost_usd': cost,
+        'seconds': round(time.monotonic() - start, 1),
+    }
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -222,6 +257,9 @@ class Handler(BaseHTTPRequestHandler):
         if not origin:
             self._send(403, {'error': 'origin not allowed'}, None)
             return
+        if self.path == '/generate':
+            self._generate(origin)
+            return
         if self.path != '/hint':
             self._send(404, {'error': 'not found'}, origin)
             return
@@ -271,6 +309,44 @@ class Handler(BaseHTTPRequestHandler):
         with _cache_lock:
             _cache[key] = result
         print(f'hint: "{clue}" {pattern} → {[c["answer"] for c in result["candidates"]]}'
+              f' (${result.get("cost_usd") or 0:.3f})', file=sys.stderr)
+        self._send(200, result, origin)
+
+    def _generate(self, origin):
+        length = int(self.headers.get('Content-Length') or 0)
+        if length < 0 or length > MAX_BODY:
+            self._send(400, {'error': 'bad request size'}, origin)
+            return
+        try:
+            req = json.loads(self.rfile.read(length) or b'{}')
+            seed = req.get('seed')
+            if seed is None:
+                seed = random.randrange(MAX_SEED)
+            if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < MAX_SEED:
+                raise ValueError
+        except (ValueError, AttributeError):
+            self._send(400, {'error': 'bad request'}, origin)
+            return
+        if not _generate_lock.acquire(blocking=False):
+            self._send(429, {'error': 'already generating a puzzle'}, origin)
+            return
+        try:
+            print(f'--- generate: seed {seed} (from {origin})', file=sys.stderr)
+            result = generate_puzzle(seed)
+        except FileNotFoundError as e:
+            print(f'generate error: {e}', file=sys.stderr)
+            self._send(503, {'error': str(e)}, origin)
+            return
+        except subprocess.TimeoutExpired:
+            self._send(504, {'error': 'claude timed out'}, origin)
+            return
+        except Exception as e:  # report, don't crash the server
+            print(f'generate error: {e}', file=sys.stderr)
+            self._send(502, {'error': str(e)[:300]}, origin)
+            return
+        finally:
+            _generate_lock.release()
+        print(f'generate: seed {seed} done in {result["seconds"]} s'
               f' (${result.get("cost_usd") or 0:.3f})', file=sys.stderr)
         self._send(200, result, origin)
 

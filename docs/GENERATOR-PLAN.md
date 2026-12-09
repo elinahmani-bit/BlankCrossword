@@ -195,6 +195,30 @@ A blank crossword is fair only if the clues and the rules lead to one grid.
   - **Reveal** shows one letter or one word.
 - **File format:** an optional `"solution"` field (12 strings, like `grid`), plus `"generated": { "seed", "date" }`. Older files and newspaper puzzles don't have it. The version number stays 2, and older app versions ignore the new fields.
 
+**Status: endpoint, button and file format done (step 5); the solving aids are step 6.** User-facing description: [PLAN.md → New puzzles](PLAN.md#new-puzzles--צור-תשבץ).
+
+How it was built, and where it differs from the plan above:
+- **`POST /generate`** (`hint-server.py`):
+  - **Request:** `{}` or `{ "seed": n }` (0 ≤ n < 10⁹; a random seed if none). There is no `difficulty`, because the full tier turned out to be unnecessary (step 3).
+  - **Response:** `{ definitions, solution, seed, cost_usd, seconds }`.
+  - **Errors:**
+    - 400 for a bad request; 403 for an origin that isn't allowed (including `null`);
+    - 429 while another puzzle is being generated (one at a time);
+    - 503 if `data/words.txt` is missing, with the command to build it;
+    - 502 or 504 if Claude fails.
+  - The word list is loaded on the first request (about 0.3 s) and kept.
+  - The console logs each request and its time and cost. A clue still rejected after retries is logged too.
+- **One Claude runner:** the hint call now uses `generator/claude_cli.py` too. `hint-server.run_claude` is looked up at call time, so tests can replace it.
+- **The button sits next to 🔍 חלץ טקסט**, not among the file buttons. That row is already full at 1280 px, and a generated puzzle is an alternative source to the newspaper.
+  - It is **always shown**, like 💡, rather than only when the helper is reachable. Checking reachability on every page load would make Chrome ask for local-network access even when no hint or puzzle is wanted. If the helper isn't running, a click says so.
+- **Progress:** a seconds counter on the button ("⏳ 12 ש׳") and in the status line. The two stages aren't shown separately, because building the grid takes under a second.
+- **Unsaved changes:** instead of a dirty flag, the dialog appears whenever a puzzle is on the screen (any letter, black cell or definitions text). On an empty screen it starts right away.
+- **Save name:** after generating, Save suggests `generated-<date>-<seed>.json` instead of the last file's name.
+- **Tests:**
+  - `tests/test_server.py` (8 tests, fake Claude): generation, same seed → same puzzle, bad requests, origins, one-at-a-time, a missing word list, and `/hint` after the refactor.
+  - A Playwright run covers 22 checks with a canned puzzle, and the same flow with the real helper and Claude: 29 s, $0.065, 48 clues for 48 words, no red labels, and the solution kept through save and load.
+- **A bug found by the endpoint test:** the repeat check compared clues by Hebrew letters only, so "מספר 4" and "מספר 47" counted as the same clue. It now ignores only spacing and punctuation.
+
 ## Steps
 
 | # | Step | Done when |
@@ -203,7 +227,7 @@ A blank crossword is fair only if the clues and the rules lead to one grid.
 | 2 ✅ | Pattern generator + tests | 1,000 patterns, all obey the rules; length mix close to the table above |
 | 3 ✅ | Grid filler + tests | 20 runs: every row and column word is in the list, no word repeats, median time < 10 s |
 | 4 ✅ | Clue generation + leak check | 5 generated puzzles read naturally; no clue leaks its answer |
-| 5 | `/generate` endpoint + 🎲 button + loading into the app | Playwright: generate → puzzle shown → save and load again |
+| 5 ✅ | `/generate` endpoint + 🎲 button + loading into the app | Playwright: generate → puzzle shown → save and load again |
 | 6 | ✔ בדוק / reveal + `solution` in the file format | Playwright tests for check and reveal |
 | 7 | Light fairness check, difficulty setting | — |
 | 8 | PLAN.md, `?v=` hashes, `startHint.sh` notes (Hspell requirement) | — |

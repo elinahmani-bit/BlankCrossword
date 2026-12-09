@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>תשבץ ריק - דף עבודה</title>
-  <link rel="stylesheet" href="style.css?v=223350d8">
+  <link rel="stylesheet" href="style.css?v=b3de95e1">
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 </head>
 <body>
@@ -13,7 +13,10 @@
     <div class="side-panel source-panel" id="source-panel">
       <h2 class="panel-title">עיתון</h2>
       <iframe id="source-frame" class="source-frame" src="https://digital-edition.israelhayom.co.il/israel-hayom"></iframe>
-      <button id="extract-btn" class="extract-btn">🔍 חלץ טקסט</button>
+      <div class="source-actions">
+        <button id="extract-btn" class="extract-btn">🔍 חלץ טקסט</button>
+        <button id="generate-btn" class="extract-btn generate-btn" title="תשבץ חדש שנוצר במחשב זה: מילים מהמילון, הגדרות מ-Claude (דורש את העוזר המקומי, hint-server.py)">🎲 צור תשבץ</button>
+      </div>
     </div>
 
     <div class="splitter" data-panel="source-panel" role="separator" aria-orientation="vertical" tabindex="0"
@@ -22,7 +25,7 @@
     <!-- Definitions panel (middle) -->
     <div class="side-panel definitions-panel" id="definitions-panel">
       <h2 class="panel-title">הגדרות</h2>
-      <div id="defs-empty" class="defs-empty">נווטו בעיתון אל ההגדרות ולחצו על „🔍 חלץ טקסט”, או טענו תשבץ שמור.</div>
+      <div id="defs-empty" class="defs-empty">נווטו בעיתון אל ההגדרות ולחצו על „🔍 חלץ טקסט”, טענו תשבץ שמור, או צרו תשבץ חדש ב„🎲 צור תשבץ”.</div>
       <div id="definitions-list" class="definitions-list" hidden></div>
       <div id="extracted-text" class="extracted-text" contenteditable="true"></div>
       <div id="hint-box" class="hint-box" role="status" aria-live="polite" hidden></div>
@@ -87,7 +90,19 @@
     </div>
   </dialog>
 
+  <!-- Generate dialog (asked only when a puzzle is on the screen) -->
+  <dialog id="generate-dialog" class="file-dialog">
+    <form method="dialog">
+      <h3>🎲 תשבץ חדש</h3>
+      <p class="dialog-text">התשבץ וההגדרות שעל המסך יוחלפו בתשבץ חדש (היצירה נמשכת כ-30–60 שניות). כדי לשמור את הנוכחי, בטלו ולחצו קודם „💾 שמור”.</p>
+      <div class="dialog-buttons">
+        <button type="submit" value="ok" class="file-btn save-btn">🎲 צור</button>
+        <button type="submit" value="cancel" class="file-btn load-btn">ביטול</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="definitions.js?v=a7acbd7c"></script>
-  <script src="app.js?v=e897c9af"></script>
+  <script src="app.js?v=bc703d68"></script>
 </body>
 </html>

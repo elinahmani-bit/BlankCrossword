@@ -18,6 +18,7 @@ document.addEventListener('DOMContentLoaded', () => {
   setupLayout();
   setupHints();
   setupUndo();
+  setupGenerate();
   focusCell(0, 0);
 });
 
@@ -874,6 +875,7 @@ function serializeState() {
     vertical: buildWordEntries('col', parsed?.cols),
     grid: grid.map(row => row.map(cellChar).join('')),
     definitions: text,
+    ...(puzzleExtras.solution ? { solution: puzzleExtras.solution, generated: puzzleExtras.generated } : {}),
   }, null, 2);
 }
 
@@ -914,6 +916,11 @@ function restoreState(data) {
     }
   }
 
+  // A generated puzzle's solution (absent in newspaper puzzles)
+  puzzleExtras = validSolution(data.solution)
+    ? { solution: data.solution, generated: data.generated ?? null }
+    : {};
+
   // Restore definitions text
   const extractedText = document.getElementById('extracted-text');
   extractedText.textContent = data.definitions || '';
@@ -922,6 +929,91 @@ function restoreState(data) {
   // Reset cursor to top-right; a loaded puzzle starts a fresh undo history
   focusCell(0, 0);
   clearUndoHistory();
+}
+
+// ===== Generated puzzles (🎲) =====
+// The local helper (hint-server.py, POST /generate) builds a new puzzle: a
+// black-cell pattern and words from its word list, and clues from Claude. It
+// arrives as definitions text plus the solution; the grid starts empty, as
+// with a newspaper puzzle. The solution is kept and saved with the puzzle.
+const GENERATE_URL = 'http://127.0.0.1:8765/generate'; // same helper as HINT_URL
+let puzzleExtras = {}; // { solution, generated: { seed, date } } of a generated puzzle
+
+function validSolution(rows) {
+  return Array.isArray(rows) && rows.length === ROWS
+    && rows.every(r => typeof r === 'string' && [...r].length === COLS && /^[א-ת.]+$/.test(r));
+}
+
+function puzzleHasContent() {
+  return grid.some(row => row.some(cell => cell.textContent || cell.classList.contains('black')))
+    || !!document.getElementById('extracted-text').textContent.trim();
+}
+
+function setupGenerate() {
+  const button = document.getElementById('generate-btn');
+  const dialog = document.getElementById('generate-dialog');
+  button.addEventListener('click', () => {
+    if (!puzzleHasContent()) {
+      generatePuzzle();
+      return;
+    }
+    dialog.returnValue = '';
+    dialog.showModal();
+  });
+  dialog.addEventListener('close', () => {
+    if (dialog.returnValue === 'ok') generatePuzzle();
+    else refocusGrid();
+  });
+}
+
+async function generatePuzzle() {
+  const button = document.getElementById('generate-btn');
+  const label = button.textContent;
+  const started = Date.now();
+  const seconds = () => Math.round((Date.now() - started) / 1000);
+  const tick = () => {
+    button.textContent = `⏳ ${seconds()} ש׳`;
+    setStatus(`🎲 יוצר תשבץ חדש… ${seconds()} שניות (בדרך כלל 30–60)`);
+  };
+  button.disabled = true;
+  tick();
+  const timer = setInterval(tick, 1000);
+  try {
+    const res = await fetch(GENERATE_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    if (!validSolution(data.solution) || typeof data.definitions !== 'string') {
+      throw new Error('תשובה לא תקינה מהעוזר');
+    }
+    const date = new Date().toISOString().slice(0, 10);
+    restoreState({
+      version: 2,
+      grid: Array(ROWS).fill(EMPTY_CHAR.repeat(COLS)),
+      definitions: data.definitions,
+      solution: data.solution,
+      generated: { seed: data.seed, date },
+    });
+    // Save suggests a new name, so the previous puzzle's file isn't overwritten
+    setLastName(`generated-${date}-${data.seed}.json`);
+    setStatus(`🎲 נוצר תשבץ חדש (${seconds()} שניות) — בהצלחה!`);
+  } catch (err) {
+    // Network error: helper not running, or the page was opened as a file
+    const offline = err instanceof TypeError;
+    setStatus(location.protocol === 'file:'
+      ? 'הדף נפתח כקובץ ולכן אינו יכול ליצור תשבץ — פתחו את http://127.0.0.1:8765'
+      : offline
+        ? 'העוזר המקומי לא פועל — הפעילו python3 hint-server.py'
+        : `⚠️ יצירת התשבץ נכשלה: ${err.message}`, true);
+  } finally {
+    clearInterval(timer);
+    button.textContent = label;
+    button.disabled = false;
+    refocusGrid();
+  }
 }
 
 // ===== Definitions List =====
