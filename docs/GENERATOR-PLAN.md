@@ -1,0 +1,139 @@
+# Plan: generating new puzzles (🎲 צור תשבץ)
+
+The app designs a complete blank crossword by itself and then lets you solve it in the normal grid:
+
+1. It builds a 12×12 grid in memory.
+2. It chooses the black cells.
+3. It fills every row and column so that each one reads as real Hebrew words.
+4. It writes the clues.
+5. It loads the puzzle into the app with an empty grid for you to solve.
+
+**Decisions so far**
+- Generation runs only on this computer, in the hint helper (`hint-server.py`). The GitHub Pages site can still solve generated puzzles that were saved to a file, but it can't create new ones.
+- The word list is built from **Hspell**. Hspell is GPL-licensed, so the list stays on this computer and is never committed to the repository or published.
+
+## Target shape (measured on 31 completed puzzles in ~/Insync/Crosswords)
+
+| Property | Newspaper puzzles |
+|---|---|
+| Grid | 12×12 |
+| Black cells | 26–34 (average about 30) |
+| Words per puzzle | about 48 |
+| Word lengths | 2: 128 · 3: 440 · 4: 315 · 5: 350 · 6: 193 · 7: 46 · 8: 16 · 9: 4 · 10: 2 |
+
+A generated puzzle follows the same rules the app already checks (`lineProblem`):
+
+- No two black cells are next to each other (horizontally or vertically).
+- No letter is boxed in by black cells.
+- Every word is at least 2 letters.
+- Answers use no final letter forms (ם ן ץ ף ך are written as מ נ צ פ כ).
+- No answer appears twice in the same puzzle.
+
+## Pipeline
+
+### 1. Word list (`tools/build-wordlist.py` → `data/words.txt`, git-ignored)
+
+- Install Hspell (`sudo apt install hspell`, version 1.4) and expand its compressed dictionary into all inflected forms (בית, הבית, בבית, לבית…). The exact extraction method still needs to be checked: Hspell's own tools or its data files.
+- Normalize every form:
+  - remove niqqud and geresh/gershayim;
+  - convert final letters to regular letters;
+  - keep only forms that are 2–12 letters long.
+- **Commonness score** for each word, so the generator prefers familiar words:
+  - Hebrew word-frequency data (for example a Hebrew Wikipedia frequency list), downloaded once and kept local.
+  - The ~1,500 answers from the solved puzzles count as "known good" words and get a bonus.
+- Two difficulty tiers:
+  - *common* — the top N words by score;
+  - *full* — every form, used only to complete the grid.
+- The output is one word per line with its score. `data/` is added to `.gitignore`.
+
+### 2. Black-cell pattern (`generator/pattern.py`)
+
+- Place black cells at random, one at a time, keeping every rule after each step, until there are 26–34.
+- Reject patterns whose word-length mix is far from the newspaper's (too many 2-letter words or words of 8+ letters).
+- Optionally use mirror symmetry for a tidier look. The newspaper doesn't use it, so it is off by default.
+
+### 3. Grid filler (`generator/fill.py`)
+
+- A constraint-solving search with backtracking:
+  - **Slots** are every word in every row and column, of 2+ cells.
+  - **Index:** for each (length, position, letter), the set of matching words, stored as bitsets, so crossing letters can be checked fast.
+  - **Order:** always fill next the slot with the fewest candidates; break ties by the most crossings.
+  - **Candidate order:** try more common words first, with a little randomness so every run gives a different puzzle.
+  - **Forward checking:** after each placement, a crossing slot with no candidates left means the search backtracks right away.
+  - No answer may appear twice in the puzzle.
+- Time limit of about 5 s per pattern. If the limit is reached, generate a new pattern (step 2) and try again, up to about 30 s in total.
+- A cell between black cells in one direction (a "one-way" cell) only needs to be part of a word the other way. This is handled naturally, because only runs of 2+ cells are slots.
+
+### 4. Clues (`hint-server.py`)
+
+- One `claude -p` call for the whole puzzle, using the same setup as hints (model `opus`, no tools, JSON output with a schema):
+  - The input is the list of answers, each with its row or column and its order.
+  - The output is one short Hebrew clue per answer, in the style of Israel Hayom.
+- Checks on the reply:
+  - every answer received exactly one clue;
+  - a clue must not contain its answer, or the answer's main letters, as a word.
+- Clues that fail a check are requested again in a second, smaller call.
+- The clues are assembled into definitions text in the newspaper format (`אופקי:` / `א. … / …`, `אנכי:` / `1. … / …`). The existing parser (`definitions.js`) then reads it unchanged.
+
+### 5. Fairness check (optional, later)
+
+A blank crossword is fair only if the clues and the rules lead to one grid.
+
+- **Light check (planned):** run the app's existing logic (`runClueRanges`, `locateClue`) on the empty grid with the generated clue counts, and confirm that every line can be solved.
+- **Full uniqueness solver (not planned now):** prove there is exactly one possible grid. This is a project of its own.
+
+### 6. Helper endpoint and app integration
+
+- **`POST /generate`** on the helper. It follows the same rules as hints: only the app's own origin is accepted, and the `null` origin is refused.
+  - Request: `{ "difficulty": "common" | "full" }`.
+  - Response: `{ "definitions": "<text>", "solution": ["<row 1>", …], "seed": <n> }`.
+- **🎲 צור תשבץ** button among the file buttons. It is shown only when the helper is reachable, like 💡.
+  - It shows progress while working: building the grid… writing clues…
+  - When done, the puzzle loads like a file: definitions filled in, grid empty, undo history cleared.
+  - If the current puzzle has unsaved changes, it asks first (needs an unsaved-changes flag).
+- **Solving aids** (only for puzzles that have a solution):
+  - **✔ בדוק** (check) marks wrong letters and wrong black cells in red.
+  - **Reveal** shows one letter or one word.
+- **File format:** an optional `"solution"` field (12 strings, like `grid`), plus `"generated": { "seed", "date" }`. Older files and newspaper puzzles don't have it. The version number stays 2, and older app versions ignore the new fields.
+
+## Steps
+
+| # | Step | Done when |
+|---|---|---|
+| 1 | Word list: Hspell extraction, normalization, frequency scores | `data/words.txt` exists; spot-check of 100 random words looks right |
+| 2 | Pattern generator + tests | 1,000 patterns, all obey the rules; length mix close to the table above |
+| 3 | Grid filler + tests | 20 runs: every row and column word is in the list, no word repeats, median time < 10 s |
+| 4 | Clue generation + leak check | 5 generated puzzles read naturally; no clue leaks its answer |
+| 5 | `/generate` endpoint + 🎲 button + loading into the app | Playwright: generate → puzzle shown → save and load again |
+| 6 | ✔ בדוק / reveal + `solution` in the file format | Playwright tests for check and reveal |
+| 7 | Light fairness check, difficulty setting | — |
+| 8 | PLAN.md, `?v=` hashes, `startHint.sh` notes (Hspell requirement) | — |
+
+## Cost estimate
+
+### Building the feature
+
+This is a rough estimate, based on similar features earlier in this project.
+
+| Part | Work sessions (Claude Code) | Notes |
+|---|---|---|
+| Word list (step 1) | 1 | Most of the uncertainty is in Hspell's data format |
+| Pattern + filler (steps 2–3) | 1–2 | The core algorithm; the tests take most of the time |
+| Clues + endpoint + UI (steps 4–6) | 1–2 | Similar in size to the hints feature |
+| Fairness check, polish (steps 7–8) | 1 | Optional |
+
+- **Time:** about 6–10 hours of active work in total, spread over 4–6 sessions, plus your own testing in between.
+- **Tokens:** roughly 15–30 million input tokens (mostly cached re-reads of the code, which cost much less) and 0.3–0.6 million output tokens.
+  - On a Claude subscription this comes from your usage limits, not from a separate bill.
+  - Step 3 is the least predictable. If the fill turns out to be hard (for example, too few common words of length 6–7), tuning it could take one more session.
+
+### Running it (per generated puzzle)
+
+- **Grid:** free, runs locally in a few seconds.
+- **Clues:** one `opus` call, about 3–5 thousand input tokens and 2–3 thousand output tokens, taking about 30–60 s. That is roughly the cost of a few 💡 hints. A retry for rejected clues adds a smaller second call.
+
+## Risks
+
+- **Fill quality:** without names and phrases, some grids may need rare inflected forms (for example וכשהתבקשנו). The *common* tier and the commonness score reduce this; it can be measured in step 3.
+- **Clue accuracy:** Claude may write a clue that fits a different word, or that is unclear for an unusual inflection. The check in step 4 catches leaks, not wrong clues. Reveal and check let you recover.
+- **Multiple solutions:** until the full uniqueness check exists, a generated puzzle may allow more than one grid. ✔ בדוק compares against the generated solution, so a valid alternative answer would be marked as wrong.
