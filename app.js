@@ -19,6 +19,7 @@ document.addEventListener('DOMContentLoaded', () => {
   setupHints();
   setupUndo();
   setupGenerate();
+  setupSolving();
   focusCell(0, 0);
 });
 
@@ -526,6 +527,7 @@ function applySnapshot(snap) {
     cell.classList.toggle('black', v === BLACK_CHAR);
     cell.textContent = v === BLACK_CHAR ? '' : v;
   }));
+  syncMarks();
   mode = snap.mode;
   focusCell(snap.row, snap.col);
 }
@@ -534,6 +536,7 @@ function applySnapshot(snap) {
 function withUndo(change) {
   const before = gridSnapshot();
   change();
+  syncMarks();
   if (sameCells(before, gridSnapshot())) return;
   undoStack.push(before);
   if (undoStack.length > UNDO_LIMIT) undoStack.shift();
@@ -920,6 +923,8 @@ function restoreState(data) {
   puzzleExtras = validSolution(data.solution)
     ? { solution: data.solution, generated: data.generated ?? null }
     : {};
+  clearMarks();
+  updateSolveButtons();
 
   // Restore definitions text
   const extractedText = document.getElementById('extracted-text');
@@ -1013,6 +1018,146 @@ async function generatePuzzle() {
     button.textContent = label;
     button.disabled = false;
     refocusGrid();
+  }
+}
+
+// ----- Solving aids (only for puzzles with a solution) -----
+// ✔ בדוק marks wrong letters and wrong black cells in red; 🔤 / 📖 reveal the
+// cursor's cell / word (purple). Reveals are undoable. A mark disappears as
+// soon as its cell changes (typing, undo), so it never outlives its reason.
+function solutionAt(r, c) {
+  return [...puzzleExtras.solution[r]][c];
+}
+
+function setCellChar(cell, ch) {
+  cell.classList.toggle('black', ch === BLACK_CHAR);
+  cell.textContent = ch === BLACK_CHAR || ch === EMPTY_CHAR ? '' : ch;
+}
+
+function markCell(cell, kind) {
+  cell.classList.remove('wrong', 'revealed');
+  cell.classList.add(kind);
+  cell.dataset.mark = cellChar(cell);   // the value the mark is about
+}
+
+function clearMarks() {
+  for (const row of grid) {
+    for (const cell of row) {
+      cell.classList.remove('wrong', 'revealed');
+      delete cell.dataset.mark;
+    }
+  }
+}
+
+// Drop the marks of cells that changed since they were marked
+function syncMarks() {
+  for (const row of grid) {
+    for (const cell of row) {
+      if (cell.dataset.mark !== undefined && cell.dataset.mark !== cellChar(cell)) {
+        cell.classList.remove('wrong', 'revealed');
+        delete cell.dataset.mark;
+      }
+    }
+  }
+}
+
+function updateSolveButtons() {
+  const box = document.getElementById('solve-buttons');
+  const show = !!puzzleExtras.solution;
+  if (box.hidden === !show) return;
+  box.hidden = !show;
+  fitGrid(); // the row takes height from the grid
+}
+
+function checkPuzzle() {
+  if (!puzzleExtras.solution) return;
+  let wrong = 0;
+  let missing = 0;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const cell = grid[r][c];
+      const want = solutionAt(r, c);
+      const have = cellChar(cell);
+      cell.classList.remove('wrong');
+      if (have === EMPTY_CHAR) {
+        if (want !== BLACK_CHAR) missing++;   // an unmarked black cell isn't missing
+      } else if (have !== want) {
+        markCell(cell, 'wrong');
+        wrong++;
+      }
+    }
+  }
+  if (wrong) {
+    setStatus(`✔ ${wrong} ${wrong === 1 ? 'תא שגוי מסומן' : 'תאים שגויים מסומנים'} באדום`
+      + (missing ? ` · חסרות עוד ${missing} אותיות` : ''), true);
+  } else if (missing) {
+    setStatus(`✔ אין טעויות · חסרות עוד ${missing} אותיות`);
+  } else {
+    setStatus('🎉 התשבץ פתור — כל הכבוד!');
+  }
+}
+
+// Write solution values into cells (one undo step) and mark them revealed
+function revealCells(cells) {
+  const changed = cells.filter(([r, c]) => cellChar(grid[r][c]) !== solutionAt(r, c));
+  withUndo(() => changed.forEach(([r, c]) => setCellChar(grid[r][c], solutionAt(r, c))));
+  changed.forEach(([r, c]) => markCell(grid[r][c], 'revealed'));
+  updateActiveDefinition();
+  return changed.length;
+}
+
+function revealLetter() {
+  if (!puzzleExtras.solution) return;
+  const black = solutionAt(currentRow, currentCol) === BLACK_CHAR;
+  const n = revealCells([[currentRow, currentCol]]);
+  setStatus(n ? (black ? '🔤 זה תא שחור' : '🔤 האות נחשפה') : '🔤 התא כבר נכון');
+}
+
+// The solution's word through the cursor: in the current mode, or the other
+// direction if the cell has no word that way. Includes the black cells at
+// its ends (they are part of what a blank crossword hides).
+function solutionWordAt(r, c) {
+  if (solutionAt(r, c) === BLACK_CHAR) return null;
+  for (const kind of mode === 'row' ? ['row', 'col'] : ['col', 'row']) {
+    const at = (i) => (kind === 'row' ? [r, i] : [i, c]);
+    const pos = kind === 'row' ? c : r;
+    const isLetter = (i) => i >= 0 && i < 12 && solutionAt(...at(i)) !== BLACK_CHAR;
+    let start = pos;
+    let end = pos;
+    while (isLetter(start - 1)) start--;
+    while (isLetter(end + 1)) end++;
+    if (end > start) {
+      const cells = [];
+      for (let i = Math.max(0, start - 1); i <= Math.min(11, end + 1); i++) cells.push(at(i));
+      return { kind, cells };
+    }
+  }
+  return null;
+}
+
+function revealWord() {
+  if (!puzzleExtras.solution) return;
+  const word = solutionWordAt(currentRow, currentCol);
+  if (!word) {
+    revealLetter();
+    return;
+  }
+  if (word.kind !== mode) {
+    mode = word.kind;
+    updateModeIndicator();
+  }
+  const n = revealCells(word.cells);
+  focusCell(currentRow, currentCol);
+  setStatus(n ? '📖 המילה נחשפה' : '📖 המילה כבר נכונה');
+}
+
+function setupSolving() {
+  const actions = { 'check-btn': checkPuzzle, 'reveal-letter-btn': revealLetter, 'reveal-word-btn': revealWord };
+  for (const [id, action] of Object.entries(actions)) {
+    document.getElementById(id).addEventListener('click', () => {
+      action();
+      refocusGrid();
+    });
   }
 }
 

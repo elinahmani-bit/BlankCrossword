@@ -195,7 +195,7 @@ A blank crossword is fair only if the clues and the rules lead to one grid.
   - **Reveal** shows one letter or one word.
 - **File format:** an optional `"solution"` field (12 strings, like `grid`), plus `"generated": { "seed", "date" }`. Older files and newspaper puzzles don't have it. The version number stays 2, and older app versions ignore the new fields.
 
-**Status: endpoint, button and file format done (step 5); the solving aids are step 6.** User-facing description: [PLAN.md → New puzzles](PLAN.md#new-puzzles--צור-תשבץ).
+**Status: done (steps 5 and 6).** User-facing description: [PLAN.md → New puzzles](PLAN.md#new-puzzles--צור-תשבץ).
 
 How it was built, and where it differs from the plan above:
 - **`POST /generate`** (`hint-server.py`):
@@ -218,6 +218,19 @@ How it was built, and where it differs from the plan above:
   - `tests/test_server.py` (8 tests, fake Claude): generation, same seed → same puzzle, bad requests, origins, one-at-a-time, a missing word list, and `/hint` after the refactor.
   - A Playwright run covers 22 checks with a canned puzzle, and the same flow with the real helper and Claude: 29 s, $0.065, 48 clues for 48 words, no red labels, and the solution kept through save and load.
 - **A bug found by the endpoint test:** the repeat check compared clues by Hebrew letters only, so "מספר 4" and "מספר 47" counted as the same clue. It now ignores only spacing and punctuation.
+- **Solving aids (step 6):**
+  - **Where:** a row of buttons under the grid (✔ בדוק · 🔤 גלה אות · 📖 גלה מילה), shown only when the puzzle has a solution. At 1280×800 the row shrinks the cells from 39 to 36 px, and the page still fits.
+  - **Check:** it marks both wrong letters and wrong black cells. Black cells you haven't marked aren't counted as missing, so a puzzle with every letter right is solved.
+  - **Reveal word:** it includes the black cells at the word's ends, since in a blank crossword they are hidden too. On a cell with no word in the current mode, it reveals the other direction's word and switches the mode.
+  - **Undo and marks:** reveals go through the undo history. Each mark remembers the value it was about, and is dropped once the cell changes (`syncMarks`, run after every change and every undo).
+  - **Tests:** a Playwright run of 15 checks covers:
+    - the buttons are hidden for newspaper puzzles;
+    - wrong letters and wrong blacks are marked, and the counts are right;
+    - fixing a cell clears its mark;
+    - reveal and its undo, and a black cell;
+    - a word with its ends, and the switch to the other direction;
+    - 🎉 with blacks unmarked;
+    - the marks are cleared when another puzzle is loaded.
 
 ## Steps
 
@@ -228,7 +241,7 @@ How it was built, and where it differs from the plan above:
 | 3 ✅ | Grid filler + tests | 20 runs: every row and column word is in the list, no word repeats, median time < 10 s |
 | 4 ✅ | Clue generation + leak check | 5 generated puzzles read naturally; no clue leaks its answer |
 | 5 ✅ | `/generate` endpoint + 🎲 button + loading into the app | Playwright: generate → puzzle shown → save and load again |
-| 6 | ✔ בדוק / reveal + `solution` in the file format | Playwright tests for check and reveal |
+| 6 ✅ | ✔ בדוק / reveal + `solution` in the file format | Playwright tests for check and reveal |
 | 7 | Light fairness check, difficulty setting | — |
 | 8 | PLAN.md, `?v=` hashes, `startHint.sh` notes (Hspell requirement) | — |
 

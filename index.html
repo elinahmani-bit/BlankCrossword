@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>תשבץ ריק - דף עבודה</title>
-  <link rel="stylesheet" href="style.css?v=b3de95e1">
+  <link rel="stylesheet" href="style.css?v=7be12b8e">
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 </head>
 <body>
@@ -51,6 +51,11 @@
       <div class="controls">
         <div id="mode-indicator" class="mode-indicator">מצב: שורה ↔</div>
         <div class="hint">רווח = החלפת מצב &nbsp;|&nbsp; נקודה = תא שחור &nbsp;|&nbsp; ? = הסבר</div>
+        <div id="solve-buttons" class="solve-buttons" hidden>
+          <button id="check-btn" class="file-btn save-btn" title="בדיקה מול הפתרון: אותיות ותאים שחורים שגויים מסומנים באדום">✔ בדוק</button>
+          <button id="reveal-letter-btn" class="file-btn load-btn" title="גילוי התא שתחת הסמן">🔤 גלה אות</button>
+          <button id="reveal-word-btn" class="file-btn load-btn" title="גילוי המילה שתחת הסמן (בכיוון המצב), כולל התאים השחורים שבקצותיה">📖 גלה מילה</button>
+        </div>
         <div class="file-buttons">
           <button id="save-btn" class="file-btn save-btn">💾 שמור</button>
           <button id="load-btn" class="file-btn load-btn">📂 טען</button>
@@ -103,6 +108,6 @@
   </dialog>
 
   <script src="definitions.js?v=a7acbd7c"></script>
-  <script src="app.js?v=bc703d68"></script>
+  <script src="app.js?v=011eccce"></script>
 </body>
 </html>

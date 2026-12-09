@@ -184,12 +184,40 @@ body.resizing iframe {
   background-color: #e3f2fd !important;
 }
 
+/* ===== Check / reveal marks (generated puzzles) ===== */
+.cell.wrong,
+.cell.highlight.wrong {
+  color: #c62828;
+  background-color: #ffebee;
+}
+
+.cell.wrong.black::after {
+  background-color: #c62828;
+}
+
+.cell.revealed {
+  color: #6a1b9a;
+}
+
+.cell.revealed.black::after {
+  background-color: #6a1b9a;
+}
+
 /* ===== Controls ===== */
 .controls {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
+}
+
+.solve-buttons {
+  display: flex;
+  gap: 10px;
+}
+
+.solve-buttons[hidden] {
+  display: none;
 }
 
 .mode-indicator {

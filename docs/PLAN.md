@@ -168,6 +168,19 @@ The helper can also build a whole new puzzle (design and results: [GENERATOR-PLA
 - **Errors:** if the helper isn't running (or the word list is missing), the status line says so.
 - **One at a time:** the helper generates one puzzle at a time. A second request gets "already generating".
 
+### Solving aids (generated puzzles only)
+
+A row of buttons appears under the grid when the puzzle has a solution. Newspaper puzzles don't have one, so the row is hidden for them.
+
+- **✔ בדוק** compares the grid with the solution:
+  - wrong letters, and black cells where a letter belongs (or a letter where a black cell belongs), are marked in red;
+  - the status line counts the wrong cells and the letters still missing;
+  - black cells you haven't marked don't count as missing. When every letter is right: 🎉.
+- **🔤 גלה אות** reveals the cursor's cell (a letter, or "זה תא שחור").
+- **📖 גלה מילה** reveals the word under the cursor, in the current mode, including the black cells at its ends. On a cell with no word that way, it reveals the other direction's word and switches the mode.
+- Revealed cells are purple. Each reveal is one undo step (Ctrl+Z / ↶ בטל).
+- A red or purple mark disappears as soon as its cell changes. Marks aren't saved in the file.
+
 
 
 Puzzles are stored as JSON files in a folder the user chooses — intended to be a **locally synced cloud folder** such as `~/Insync/Crosswords`.
