@@ -1,0 +1,9 @@
+# Words never used in generated puzzles because they don't belong in a
+# crossword: valid Hspell forms that are odd, archaic, non-standard or too
+# awkward (offensive words go in tools/blocked-words instead).
+# One word per line, exact form (final letters may be written either way);
+# other inflections of the same word are not affected, so list each one.
+# Lines starting with # are comments; you can add a note after a word:
+#   המחישיני   # awkward verb form
+# Rebuild after editing: python3 tools/build-wordlist.py (then restart the helper)
+

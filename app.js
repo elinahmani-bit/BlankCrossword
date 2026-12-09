@@ -1151,6 +1151,53 @@ function revealWord() {
   setStatus(n ? '📖 המילה נחשפה' : '📖 המילה כבר נכונה');
 }
 
+// ----- 👎 Unwanted word -----
+// The answer under the cursor doesn't belong in a puzzle (odd, archaic,
+// non-standard): after a confirmation, the helper adds it to
+// tools/unwanted-words, and later puzzles leave it out.
+const UNWANTED_URL = 'http://127.0.0.1:8765/unwanted';
+const FINAL_FORM = { 'מ': 'ם', 'נ': 'ן', 'צ': 'ץ', 'פ': 'ף', 'כ': 'ך' };
+let unwantedWord = null;
+
+function withFinalLetter(word) {
+  return word.slice(0, -1) + (FINAL_FORM[word.slice(-1)] || word.slice(-1));
+}
+
+function askUnwanted() {
+  if (!puzzleExtras.solution) return;
+  const word = solutionWordAt(currentRow, currentCol);
+  if (!word) {
+    setStatus('👎 אין כאן מילה (זה תא שחור)');
+    refocusGrid();
+    return;
+  }
+  unwantedWord = word.cells.map(([r, c]) => solutionAt(r, c)).filter(ch => ch !== BLACK_CHAR).join('');
+  document.getElementById('unwanted-word').textContent = withFinalLetter(unwantedWord);
+  const dialog = document.getElementById('unwanted-dialog');
+  dialog.returnValue = '';
+  dialog.showModal();
+}
+
+async function sendUnwanted(word) {
+  const shown = withFinalLetter(word);
+  try {
+    const res = await fetch(UNWANTED_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ word, seed: puzzleExtras.generated?.seed ?? null }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    setStatus(data.added
+      ? `👎 „${shown}” נוספה למילים הלא רצויות — לא תופיע בתשבצים הבאים`
+      : `👎 „${shown}” כבר ברשימת המילים הלא רצויות`);
+  } catch (err) {
+    setStatus(err instanceof TypeError
+      ? 'העוזר המקומי לא פועל — הפעילו python3 hint-server.py'
+      : `⚠️ ההוספה נכשלה: ${err.message}`, true);
+  }
+}
+
 function setupSolving() {
   const actions = { 'check-btn': checkPuzzle, 'reveal-letter-btn': revealLetter, 'reveal-word-btn': revealWord };
   for (const [id, action] of Object.entries(actions)) {
@@ -1159,6 +1206,13 @@ function setupSolving() {
       refocusGrid();
     });
   }
+  document.getElementById('unwanted-btn').addEventListener('click', askUnwanted);
+  const dialog = document.getElementById('unwanted-dialog');
+  dialog.addEventListener('close', () => {
+    if (dialog.returnValue === 'ok' && unwantedWord) sendUnwanted(unwantedWord);
+    unwantedWord = null;
+    refocusGrid();
+  });
 }
 
 // ===== Definitions List =====

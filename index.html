@@ -54,6 +54,7 @@
           <button id="check-btn" class="file-btn save-btn" title="בדיקה מול הפתרון: אותיות ותאים שחורים שגויים מסומנים באדום">✔ בדוק</button>
           <button id="reveal-letter-btn" class="file-btn load-btn" title="גילוי התא שתחת הסמן">🔤 גלה אות</button>
           <button id="reveal-word-btn" class="file-btn load-btn" title="גילוי המילה שתחת הסמן (בכיוון המצב), כולל התאים השחורים שבקצותיה">📖 גלה מילה</button>
+          <button id="unwanted-btn" class="file-btn load-btn" title="המילה שתחת הסמן לא מתאימה לתשבץ: הוספתה לרשימת המילים הלא רצויות (tools/unwanted-words), כך שלא תופיע בתשבצים הבאים">👎</button>
         </div>
         <div class="file-buttons">
           <button id="save-btn" class="file-btn save-btn">💾 שמור</button>
@@ -106,7 +107,19 @@
     </form>
   </dialog>
 
+  <!-- 👎 dialog: confirm adding the cursor's word to the unwanted words -->
+  <dialog id="unwanted-dialog" class="file-dialog">
+    <form method="dialog">
+      <h3>👎 מילה לא רצויה</h3>
+      <p class="dialog-text">להוסיף את „<b id="unwanted-word"></b>” לרשימת המילים הלא רצויות? היא לא תופיע בתשבצים הבאים. (אפשר להחזיר אותה במחיקתה מהקובץ tools/unwanted-words.)</p>
+      <div class="dialog-buttons">
+        <button type="submit" value="ok" class="file-btn save-btn">👎 הוסף</button>
+        <button type="submit" value="cancel" class="file-btn load-btn">ביטול</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="definitions.js?v=a7acbd7c"></script>
-  <script src="app.js?v=011eccce"></script>
+  <script src="app.js?v=805cdfdb"></script>
 </body>
 </html>

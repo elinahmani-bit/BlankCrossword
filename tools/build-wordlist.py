@@ -7,7 +7,8 @@ Sources (all local; data/ is git-ignored because Hspell is GPL):
   - A word-frequency list (data/he_freq_50k.txt, "word count" per line), from
     https://github.com/hermitdave/FrequencyWords (OpenSubtitles 2018, CC-BY-SA 4.0).
   - Answers from solved puzzles in the crosswords folder (default ~/Insync/Crosswords).
-Words in tools/blocked-words (vulgar or offensive forms) are left out.
+Words in tools/blocked-words (vulgar or offensive forms) and tools/unwanted-words
+(valid forms that don't belong in a puzzle: odd, archaic, non-standard) are left out.
 
 Output, one word per line, sorted by score (highest first):
   word<TAB>score<TAB>sources
@@ -36,7 +37,8 @@ HSPELL = '/usr/share/hspell/hebrew.wgz'
 FINALS = str.maketrans('םןץףך', 'מנצפכ')
 HEBREW_WORD = re.compile(r'^[א-ת]+$')
 MIN_LEN, MAX_LEN = 2, 12
-BLOCKLIST = os.path.join(ROOT, 'tools', 'blocked-words')
+sys.path.insert(0, ROOT)
+from generator import blocklists  # noqa: E402
 KNOWN_SCORE = 21  # the lowest score in the frequency list: kept in the common tier, but not preferred
 
 
@@ -82,13 +84,6 @@ def frequencies(path):
     return counts
 
 
-def blocklist(path):
-    if not os.path.exists(path):
-        return set()
-    with open(path, encoding='utf-8') as f:
-        return {normalize(line) for line in f if line.strip() and not line.startswith('#')} - {None}
-
-
 def known_answers(folder):
     """(answer, clue) pairs from saved puzzles; answers are already in regular letters."""
     pairs = []
@@ -114,7 +109,8 @@ def main():
     parser.add_argument('--hspell', default=HSPELL)
     parser.add_argument('--freq', default=os.path.join(ROOT, 'data', 'he_freq_50k.txt'))
     parser.add_argument('--puzzles', default=os.path.expanduser('~/Insync/Crosswords'))
-    parser.add_argument('--blocklist', default=BLOCKLIST)
+    parser.add_argument('--blocklist', action='append', help='a list of words to leave out '
+                        '(repeatable; default: tools/blocked-words and tools/unwanted-words)')
     parser.add_argument('--out', default=os.path.join(ROOT, 'data'))
     args = parser.parse_args()
 
@@ -134,7 +130,14 @@ def main():
     for answer, _ in known:
         sources.setdefault(answer, set()).add('k')
 
-    blocked = blocklist(args.blocklist)
+    blocked = set()
+    counts_by_list = []
+    for path in args.blocklist or blocklists.paths():
+        words, problems = blocklists.read(path)
+        for number, text in problems:
+            print(f'{os.path.basename(path)}:{number}: not a word, ignored: {text!r}', file=sys.stderr)
+        counts_by_list.append(f'{os.path.basename(path)} {len(words)}')
+        blocked |= words
     for word in blocked:
         sources.pop(word, None)
 
@@ -160,7 +163,7 @@ def main():
                 f.write(f'{answer}\t{clue}\n')
 
     common = [r for r in rows if r[1] > 0]
-    print(f'Hspell forms: {len(raw)}; known answers: {len({a for a, _ in known})}; blocked: {len(blocked)}')
+    print(f'Hspell forms: {len(raw)}; known answers: {len({a for a, _ in known})}; left out: {", ".join(counts_by_list)}')
     print(f'words.txt: {len(rows)} words, {len(common)} common (score > 0)')
     by_len = {}
     for word, score, _ in rows:

@@ -87,6 +87,14 @@ class WordList:
     def __contains__(self, word):
         return word in self.position
 
+    def remove(self, word):
+        """Leave a word out of all later searches. Returns False if it wasn't in the list."""
+        if word not in self.position:
+            return False
+        n, i = self.position.pop(word)
+        self.all[n] &= ~(1 << i)
+        return True
+
     def candidates(self, length, letters):
         """Bitset of words of this length matching letters (a sequence with None for open cells)."""
         mask = self.all.get(length, 0)

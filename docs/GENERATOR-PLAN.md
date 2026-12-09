@@ -172,6 +172,12 @@ What it found:
   - **Mistakes:** occasional factual slips (נרי → "הפתילייה שלי", which is a different object). Solving aids (step 6) will cover these.
 - **Fixes made after the first five puzzles:**
   - *Vulgar answers* came from the subtitle frequency list (שרמוטה, מחורבנות). They are now removed by `tools/blocked-words`: 55 exact forms, reviewed so that innocent words containing them stay (מזון, חזיון, אחראי, אנסה). Edit the list and rebuild the word list to extend it. Mild slang (מזורגגת) stays, tagged (עגה) like in the newspaper.
+  - *Words that don't belong in a puzzle* (valid Hspell forms that are odd, archaic, non-standard or too awkward) go in a second list, `tools/unwanted-words`, so `blocked-words` stays for offensive words.
+    - Same format: one exact form per line, either final-letter form, `#` for comments, and a note after a word (`המחישיני  # awkward`).
+    - The build reports how many words each list removed, and warns about a line that isn't a single word instead of ignoring it.
+    - **👎 in the app** adds the answer under the cursor to this file through the helper (`POST /unwanted`: one validated Hebrew word, plus the seed for the note). The helper also drops the word from the word list in memory (`WordList.remove` clears its bit, so it is never a candidate again).
+    - **When an edit takes effect:** the helper leaves out the words of both lists whenever it loads `words.txt`. So a hand edit takes effect on the next helper start, even before a rebuild; rebuilding keeps `words.txt` itself in step.
+    - **Shared code:** `generator/blocklists.py` reads and appends the lists, for both the build and the helper.
   - *Repeated clues* in one puzzle (ירו and תירו were both "פתחו באש") are now rejected and asked again.
 
 ### 5. Fairness check (optional, later)

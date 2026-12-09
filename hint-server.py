@@ -17,8 +17,9 @@ share one origin (a page opened by double-clicking index.html has a "null"
 origin, which the helper refuses: sandboxed frames on any website have it too).
 
 Security: listens on 127.0.0.1 only; accepts requests only from the app's
-origins; accepts only a clue + letter pattern (validated), or a generate
-request (at most a seed), never a free-form prompt; Claude runs with no tools
+origins; accepts only a clue + letter pattern (validated), a generate
+request (at most a seed), or one Hebrew word to add to tools/unwanted-words
+(👎), never a free-form prompt; Claude runs with no tools
 and no saved session.
 """
 import json
@@ -32,6 +33,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from generator import blocklists
 from generator import claude_cli
 from generator import clues as gen_clues
 from generator import fill as gen_fill
@@ -180,7 +182,11 @@ def word_list():
         if _words is None:
             if not os.path.exists(gen_fill.WORDS_PATH):
                 raise FileNotFoundError('word list missing: run python3 tools/build-wordlist.py')
-            _words = gen_fill.WordList.load()
+            words = gen_fill.WordList.load()
+            # The lists may be newer than words.txt (e.g. words added by 👎)
+            for word in blocklists.read_all():
+                words.remove(word)
+            _words = words
         return _words
 
 
@@ -259,6 +265,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == '/generate':
             self._generate(origin)
+            return
+        if self.path == '/unwanted':
+            self._unwanted(origin)
             return
         if self.path != '/hint':
             self._send(404, {'error': 'not found'}, origin)
@@ -349,6 +358,34 @@ class Handler(BaseHTTPRequestHandler):
         print(f'generate: seed {seed} done in {result["seconds"]} s'
               f' (${result.get("cost_usd") or 0:.3f})', file=sys.stderr)
         self._send(200, result, origin)
+
+    def _unwanted(self, origin):
+        """👎: add a word to tools/unwanted-words, and drop it from the loaded word list."""
+        length = int(self.headers.get('Content-Length') or 0)
+        if length <= 0 or length > MAX_BODY:
+            self._send(400, {'error': 'bad request size'}, origin)
+            return
+        try:
+            req = json.loads(self.rfile.read(length))
+            word = blocklists.normalize(req['word'])
+            seed = req.get('seed')
+            if not word or (seed is not None and (isinstance(seed, bool) or not isinstance(seed, int))):
+                raise ValueError
+        except (ValueError, KeyError, TypeError, AttributeError):
+            self._send(400, {'error': 'bad request'}, origin)
+            return
+        note = f'👎 {time.strftime("%Y-%m-%d")}' + (f', puzzle seed {seed}' if seed is not None else '')
+        try:
+            added = blocklists.append(word, note)
+        except OSError as e:
+            self._send(500, {'error': f'could not write the list: {e}'}, origin)
+            return
+        with _words_lock:
+            if _words is not None:
+                _words.remove(word)
+        print(f'unwanted: {word} ' + ('added to tools/unwanted-words' if added else '(already listed)'),
+              file=sys.stderr)
+        self._send(200, {'word': word, 'added': added}, origin)
 
     def log_message(self, fmt, *args):  # keep the console quiet
         pass

@@ -42,6 +42,7 @@ class TestServer(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.httpd.shutdown()
+        cls.httpd.server_close()
         server.run_claude = cls.real_run
 
     def post(self, path, body, origin=ORIGIN):
@@ -103,6 +104,35 @@ class TestServer(unittest.TestCase):
             self.assertIn('build-wordlist', data['error'])
         finally:
             server._words, server.gen_fill.WORDS_PATH = saved_words, saved_path
+
+    def test_unwanted(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            saved = server.blocklists.UNWANTED
+            server.blocklists.UNWANTED = os.path.join(tmp, 'unwanted-words')
+            try:
+                words = server.word_list()
+                word = next(w for w in words.words[5] if w in words)   # a word in the list
+                self.assertIn(word, words)
+                status, data = self.post('/unwanted', {'word': word, 'seed': 12})
+                self.assertEqual((status, data), (200, {'word': word, 'added': True}))
+                self.assertNotIn(word, server.word_list())                 # gone right away
+                self.assertEqual(self.post('/unwanted', {'word': word})[1]['added'], False)
+                with open(server.blocklists.UNWANTED, encoding='utf-8') as f:
+                    lines = f.read().splitlines()
+                self.assertEqual(len(lines), 1)
+                self.assertTrue(lines[0].startswith(word + '   # 👎 ') and lines[0].endswith('puzzle seed 12'))
+                # A fresh load (e.g. after a restart) leaves it out too, without a rebuild
+                server._words = None
+                self.assertNotIn(word, server.word_list())
+            finally:
+                server.blocklists.UNWANTED = saved
+                server._words = None
+
+    def test_unwanted_bad_requests(self):
+        for body in ({'word': 'abc'}, {'word': 'ש'}, {}, {'word': 'שלום', 'seed': 'x'}, [1], b'{bad'):
+            self.assertEqual(self.post('/unwanted', body)[0], 400, body)
+        self.assertEqual(self.post('/unwanted', {'word': 'שלום'}, origin=None)[0], 403)
 
     def test_hint_still_works(self):
         status, data = self.post('/hint', {'clue': 'ברכה', 'pattern': '____', 'anchor': 'both'})

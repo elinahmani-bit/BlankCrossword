@@ -180,6 +180,11 @@ A row of buttons appears under the grid when the puzzle has a solution. Newspape
 - **📖 גלה מילה** reveals the word under the cursor, in the current mode, including the black cells at its ends. On a cell with no word that way, it reveals the other direction's word and switches the mode.
 - Revealed cells are purple. Each reveal is one undo step (Ctrl+Z / ↶ בטל).
 - A red or purple mark disappears as soon as its cell changes. Marks aren't saved in the file.
+- **👎** marks the answer under the cursor as a word that doesn't belong in a puzzle (odd, archaic, non-standard).
+  - A dialog shows the word first; its last letter is shown in final form.
+  - The helper then adds it to `tools/unwanted-words`, with the date and the puzzle's seed as a note, and drops it from the loaded word list.
+  - Later puzzles leave it out right away, with no rebuild or restart.
+  - To bring a word back, delete its line from the file and restart the helper.
 
 
 
