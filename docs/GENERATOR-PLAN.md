@@ -68,6 +68,36 @@ What it found:
 - Reject patterns whose word-length mix is far from the newspaper's (too many 2-letter words or words of 8+ letters).
 - Optionally use mirror symmetry for a tidier look. The newspaper doesn't use it, so it is off by default.
 
+**Status: done.** `python3 -m generator.pattern [seed]` prints a random pattern; tests: `python3 -m unittest discover -s tests`.
+
+- **Limits** (`NEWSPAPER_LIMITS`), measured per puzzle on the 31 completed newspaper puzzles. A generated pattern must be within all of them:
+
+  | | Range |
+  |---|---|
+  | Black cells | 26–34 |
+  | Words | 42–52 |
+  | Words per row/column | 1–4 |
+  | Black cells per row/column | 1–5 |
+  | 2-letter words | 0–10 |
+  | Words of 7+ letters | 0–6 |
+  | Longest word | ≤ 10 |
+
+- **How it places black cells:** one at a time, only where the rules still hold. Each allowed place is weighted:
+  - cutting a run longer than 6 letters is welcome (more weight the longer the run);
+  - leaving a 2-letter piece is discouraged (×0.15 per piece).
+
+  Without the weights, only 1.6% of patterns were within the limits (mostly too many 2-letter words). With them, 74% are, at about 25 ms per attempt, so a pattern takes about 35 ms.
+- **Result:** 1,000 patterns, all valid and within the limits, all different. Across 300 patterns the length mix is:
+
+  | Length | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+  |---|---|---|---|---|---|---|---|---|---|
+  | Newspaper | 8.6% | 29.5% | 21.1% | 23.4% | 12.9% | 3.1% | 1.1% | 0.3% | 0.1% |
+  | Generated | 9.5% | 29.7% | 25.1% | 16.3% | 12.8% | 4.2% | 1.5% | 0.5% | 0.3% |
+
+  Averages: 30.4 black cells (newspaper 29.8) and 48.4 words (newspaper 48.2).
+- **Interface for the filler** (`slots(pattern)`): it returns every word place as a `Slot` with kind, line, start, length and its cells in reading order (right to left / top to bottom). `to_strings` / `from_strings` convert to the app's grid format (`.` black, `_` letter).
+- **All 31 newspaper patterns pass the same checks**, as a test.
+
 ### 3. Grid filler (`generator/fill.py`)
 
 - A constraint-solving search with backtracking:
@@ -117,7 +147,7 @@ A blank crossword is fair only if the clues and the rules lead to one grid.
 | # | Step | Done when |
 |---|---|---|
 | 1 ✅ | Word list: Hspell extraction, normalization, frequency scores | `data/words.txt` exists; spot-check of 100 random words looks right |
-| 2 | Pattern generator + tests | 1,000 patterns, all obey the rules; length mix close to the table above |
+| 2 ✅ | Pattern generator + tests | 1,000 patterns, all obey the rules; length mix close to the table above |
 | 3 | Grid filler + tests | 20 runs: every row and column word is in the list, no word repeats, median time < 10 s |
 | 4 | Clue generation + leak check | 5 generated puzzles read naturally; no clue leaks its answer |
 | 5 | `/generate` endpoint + 🎲 button + loading into the app | Playwright: generate → puzzle shown → save and load again |
