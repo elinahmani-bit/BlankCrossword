@@ -157,7 +157,7 @@ Security: the helper listens on 127.0.0.1 only, accepts requests only from the a
 
 ## New puzzles (🎲 צור תשבץ)
 
-The helper can also build a whole new puzzle (design and results: [GENERATOR-PLAN.md](GENERATOR-PLAN.md)):
+The helper can also build a whole new puzzle (how it works, procedures and settings: [GENERATOR-GUIDE.md](GENERATOR-GUIDE.md); design and results: [GENERATOR-PLAN.md](GENERATOR-PLAN.md)):
 
 - **🎲 צור תשבץ** (next to 🔍 חלץ טקסט) asks the helper (`POST /generate`). It takes about 30–60 s, shown as a seconds counter on the button and in the status line.
   - The helper chooses a black-cell pattern shaped like the newspaper's and fills it with words from its local word list (`data/words.txt`, built by `python3 tools/build-wordlist.py`, which needs Hspell). That part takes well under a second.

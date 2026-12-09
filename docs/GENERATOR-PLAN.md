@@ -1,5 +1,7 @@
 # Plan: generating new puzzles (🎲 צור תשבץ)
 
+> For day-to-day use (procedures and every setting), see [GENERATOR-GUIDE.md](GENERATOR-GUIDE.md).
+
 The app designs a complete blank crossword by itself and then lets you solve it in the normal grid:
 
 1. It builds a 12×12 grid in memory.
