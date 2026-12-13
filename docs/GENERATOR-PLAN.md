@@ -1,5 +1,7 @@
 # Plan: generating new puzzles (🎲 צור תשבץ)
 
+> **Superseded (2026-12-13):** the Hspell word list and the Claude-written clues described below were removed. Hspell gave too many words that don't suit a crossword, and the AI clues were often badly phrased. Puzzles are now built only from the collection of solved puzzles (answers with their real clues); see [GENERATOR-GUIDE.md](GENERATOR-GUIDE.md). The pattern step (2) and the app integration (5, 6) still apply as described.
+
 > For day-to-day use (procedures and every setting), see [GENERATOR-GUIDE.md](GENERATOR-GUIDE.md).
 
 The app designs a complete blank crossword by itself and then lets you solve it in the normal grid:

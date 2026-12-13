@@ -8,9 +8,10 @@ and returns ranked candidate answers plus a nudge.
 
     python3 hint-server.py            # then open http://127.0.0.1:8765
 
-It also generates new puzzles (POST /generate): a black-cell pattern and a fill
-from the local word list (generator/, data/words.txt), and clues from one
-`claude -p` call. See docs/GENERATOR-PLAN.md.
+It also generates new puzzles (POST /generate) from the collection of solved
+puzzles (data/collection.tsv, built by tools/build-collection.py): a black-cell
+pattern, a fill with collected answers, and each answer's real clue. No AI is
+involved. See docs/GENERATOR-GUIDE.md.
 
 It also serves the app itself at that address, so the page and the helper
 share one origin (a page opened by double-clicking index.html has a "null"
@@ -36,6 +37,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from generator import blocklists
 from generator import claude_cli
 from generator import clues as gen_clues
+from generator import collection as gen_collection
 from generator import fill as gen_fill
 
 HOST = '127.0.0.1'
@@ -169,40 +171,47 @@ def ask_claude(clue, pattern, anchor, lengths):
 
 
 # ----- Puzzle generation -----
-_words = None
+_words = None          # WordList of the collection's answers
+_clue_index = None     # {answer: [clue, ...]}
+_collection_stamp = None
 _words_lock = threading.Lock()
 _generate_lock = threading.Lock()   # one generation at a time
 MAX_SEED = 10 ** 9
 
 
 def word_list():
-    """The generator's word list, loaded once (about 0.3 s)."""
-    global _words
+    """The collection's answers as a WordList, without the words in the lists
+    (blocked / unwanted). Reloaded when data/collection.tsv changes, so a
+    rebuilt collection is used without restarting the helper."""
+    global _words, _clue_index, _collection_stamp
     with _words_lock:
-        if _words is None:
-            if not os.path.exists(gen_fill.WORDS_PATH):
-                raise FileNotFoundError('word list missing: run python3 tools/build-wordlist.py')
-            words = gen_fill.WordList.load()
-            # The lists may be newer than words.txt (e.g. words added by 👎)
+        path = gen_collection.PATH
+        if not os.path.exists(path):
+            raise FileNotFoundError('collection missing: run python3 tools/build-collection.py')
+        stamp = (os.path.getmtime(path), os.path.getsize(path))
+        if _words is None or stamp != _collection_stamp:
+            rows = gen_collection.read(path)
+            words = gen_fill.WordList.from_answers(r['answer'] for r in rows)
             for word in blocklists.read_all():
                 words.remove(word)
-            _words = words
+            _words, _clue_index, _collection_stamp = words, gen_clues.clue_index(rows), stamp
+            print(f'collection: {len(words.position)} answers loaded', file=sys.stderr)
         return _words
 
 
 def generate_puzzle(seed):
-    """A new puzzle: {definitions, solution, seed, cost_usd, seconds}."""
+    """A new puzzle: {definitions, solution, seed, seconds}."""
     start = time.monotonic()
     rng = random.Random(seed)
-    pattern, filled, _ = gen_fill.generate_filled(word_list(), rng)
-    clues, cost = gen_clues.write_clues(
-        filled, rng, run=run_claude, log=lambda m: print(f'    {m}', file=sys.stderr))
+    words = word_list()
+    pattern, filled, tries = gen_fill.generate_filled(words, rng)
+    clues = gen_clues.pick_clues(filled, _clue_index, rng)
     return {
         'definitions': gen_clues.definitions_text(clues),
         'solution': gen_fill.solution_rows(pattern, filled),
         'seed': seed,
-        'cost_usd': cost,
         'seconds': round(time.monotonic() - start, 1),
+        'patterns': tries,
     }
 
 
@@ -346,9 +355,6 @@ class Handler(BaseHTTPRequestHandler):
             print(f'generate error: {e}', file=sys.stderr)
             self._send(503, {'error': str(e)}, origin)
             return
-        except subprocess.TimeoutExpired:
-            self._send(504, {'error': 'claude timed out'}, origin)
-            return
         except Exception as e:  # report, don't crash the server
             print(f'generate error: {e}', file=sys.stderr)
             self._send(502, {'error': str(e)[:300]}, origin)
@@ -356,7 +362,7 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             _generate_lock.release()
         print(f'generate: seed {seed} done in {result["seconds"]} s'
-              f' (${result.get("cost_usd") or 0:.3f})', file=sys.stderr)
+              f' ({result["patterns"]} patterns tried)', file=sys.stderr)
         self._send(200, result, origin)
 
     def _unwanted(self, origin):

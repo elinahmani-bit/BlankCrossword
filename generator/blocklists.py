@@ -5,10 +5,9 @@
                         archaic, non-standard); the app's 👎 button adds here
 
 Format: one word per line, exact form (final letters either way); "#" starts
-a comment, as a whole line or a note after the word. The word-list build
-(tools/build-wordlist.py) leaves these words out, and the helper also drops
-them when it loads the word list, so an edit takes effect on the next helper
-start even before a rebuild.
+a comment, as a whole line or a note after the word. The helper drops
+these words from the collection's answers when it loads them (at start, and
+whenever data/collection.tsv is rebuilt); 👎 also removes the word at once.
 """
 
 import os

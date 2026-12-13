@@ -1,53 +1,45 @@
-"""Fill a black-cell pattern with Hebrew words.
+"""Fill a black-cell pattern with answers from the collection.
 
-Every slot (run of 2+ letters, see pattern.slots) must become a word from the
-word list, crossing slots must agree on their shared letters, and no word may
-appear twice in a puzzle.
+Every slot (run of 2+ letters, see pattern.slots) must become an answer from
+the word list (the collection of solved puzzles, see collection.py), crossing
+slots must agree on their shared letters, and no answer may appear twice in a
+puzzle.
 
 The search:
-  - Index: for each word length, the words sorted by score (most common
-    first), and for each (position, letter) a bitset (Python int) of the words
-    with that letter there. A slot's candidates are the AND of the bitsets of
-    its letters that are already set.
+  - Index: for each word length, the words, and for each (position, letter) a
+    bitset (Python int) of the words with that letter there. A slot's
+    candidates are the AND of the bitsets of its letters that are already set.
   - Order: always fill next the open slot with the fewest candidates.
-  - Values: the most common candidates first, with a little random noise so
-    each run gives a different puzzle; at most `breadth` candidates per slot.
+  - Values: candidates in random order (priority plus random noise), at most
+    `breadth` per slot, so each run gives a different puzzle.
   - Forward checking: a candidate is rejected at once if it leaves a crossing
     slot with no candidates, or completes a crossing slot with a used word.
-  - The search gives up after `time_limit` seconds (default 2: a fill
-    usually takes well under a second, so a stuck pattern is replaced fast); the caller then tries a
-    new pattern (see generate_filled).
+  - The search gives up on a pattern after `max_nodes` steps (about 1 s); the
+    caller then tries a new pattern (see generate_filled). A fill either
+    succeeds within a few thousand steps or is stuck for good. Counting steps
+    instead of seconds makes a seed give the same puzzle on any machine;
+    `time_limit` is only a safety net.
 """
 
-import os
 import random
 import time
 
 from . import pattern as P
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WORDS_PATH = os.path.join(ROOT, 'data', 'words.txt')
-
-# The most frequent words (score >= TOP_SCORE: את, לא, אני, זה, ...) are mostly
-# function words, which make weak answers. They stay allowed, but get the
-# priority of an average word instead of the highest one.
-TOP_SCORE, TOP_PRIORITY = 55, 30
-
-
-def priority(score):
-    """How strongly the filler prefers a word with this frequency score."""
-    return TOP_PRIORITY if score >= TOP_SCORE else score
+# Above this many candidates, only the first ones (by priority) are drawn
+# from; below it (always, for the collection), all of them, in random order.
+FULL_DRAW = 5000
 
 
 class WordList:
     """Words grouped by length, with bitset indexes by (position, letter).
     Within a length, words are ordered by priority (preferred first)."""
 
-    def __init__(self, entries, priority=priority):
-        """entries: iterable of (word, score); words use regular (non-final) letters."""
+    def __init__(self, entries):
+        """entries: iterable of (word, priority); words use regular (non-final) letters."""
         by_len = {}
-        for word, score in entries:
-            by_len.setdefault(len(word), []).append((word, priority(score)))
+        for word, priority in entries:
+            by_len.setdefault(len(word), []).append((word, priority))
         self.words, self.priorities, self.index, self.all = {}, {}, {}, {}
         for n, items in by_len.items():
             items.sort(key=lambda ws: (-ws[1], ws[0]))
@@ -71,18 +63,9 @@ class WordList:
         return [{letter: int.from_bytes(arr, 'little') for letter, arr in pos_map.items()} for pos_map in arrays]
 
     @classmethod
-    def load(cls, path=WORDS_PATH, min_score=1, extra=()):
-        """Words with score >= min_score from words.txt (word<TAB>score<TAB>sources), plus extra
-        (word, score) pairs. The default, 1, is the common tier; 0 loads every Hspell form."""
-        entries = {}
-        with open(path, encoding='utf-8') as f:
-            for line in f:
-                parts = line.rstrip('\n').split('\t')
-                if len(parts) >= 2 and int(parts[1]) >= min_score:
-                    entries[parts[0]] = int(parts[1])
-        for word, score in extra:
-            entries[word] = max(score, entries.get(word, score))
-        return cls(entries.items())
+    def from_answers(cls, answers, priority=0):
+        """A word list of these answers, all with the same priority."""
+        return cls((answer, priority) for answer in set(answers))
 
     def __contains__(self, word):
         return word in self.position
@@ -122,8 +105,9 @@ def _first_bits(mask, limit):
 
 
 class _Search:
-    def __init__(self, pattern, words, rng, time_limit, breadth, noise):
+    def __init__(self, pattern, words, rng, time_limit, breadth, noise, max_nodes=None):
         self.words, self.rng, self.breadth, self.noise = words, rng, breadth, noise
+        self.max_nodes = max_nodes
         self.deadline = time.monotonic() + time_limit
         self.slots = P.slots(pattern)
         size = len(pattern)
@@ -180,14 +164,16 @@ class _Search:
 
     def ordered_candidates(self, k, mask):
         n = self.slots[k].length
-        picks = _first_bits(mask, self.breadth)
+        picks = _first_bits(mask, FULL_DRAW if mask.bit_count() <= FULL_DRAW else self.breadth)
         keyed = [(-(self.words.priority(n, i) + self.rng.gauss(0, self.noise)), i) for i in picks]
-        return [self.words.word(n, i) for _, i in sorted(keyed)]
+        return [self.words.word(n, i) for _, i in sorted(keyed)[:self.breadth]]
 
     def run(self):
         if time.monotonic() > self.deadline:
             raise TimeoutError
         self.nodes += 1
+        if self.max_nodes and self.nodes > self.max_nodes:
+            raise TimeoutError
         # Most constrained open slot
         best, best_mask, best_count = None, 0, None
         for k in range(len(self.slots)):
@@ -213,10 +199,10 @@ class _Search:
         return False
 
 
-def fill(pattern, words, rng=None, time_limit=2.0, breadth=30, noise=15.0):
+def fill(pattern, words, rng=None, time_limit=10.0, breadth=30, noise=15.0, max_nodes=20000):
     """A dict {Slot: word} filling every slot of the pattern, or None if none
-    was found within time_limit seconds."""
-    search = _Search(pattern, words, rng or random.Random(), time_limit, breadth, noise)
+    was found within max_nodes search steps (or time_limit seconds)."""
+    search = _Search(pattern, words, rng or random.Random(), time_limit, breadth, noise, max_nodes)
     try:
         ok = search.run()
     except TimeoutError:
@@ -238,9 +224,10 @@ def solution_rows(pattern, filled):
     return [''.join(row) for row in rows]
 
 
-def generate_filled(words, rng=None, time_limit=30.0, per_pattern=2.0, **options):
+def generate_filled(words, rng=None, time_limit=60.0, **options):
     """(pattern, filled, tries): a new pattern and its fill, trying new patterns
-    until one fills. Raises RuntimeError after time_limit seconds."""
+    until one fills. Raises RuntimeError after time_limit seconds (a safety net;
+    a fill normally takes a few seconds)."""
     rng = rng or random.Random()
     deadline = time.monotonic() + time_limit
     tries = 0
@@ -248,7 +235,7 @@ def generate_filled(words, rng=None, time_limit=30.0, per_pattern=2.0, **options
         tries += 1
         pat = P.generate(rng)
         left = deadline - time.monotonic()
-        filled = fill(pat, words, rng, time_limit=min(per_pattern, max(left, 0.1)), **options)
+        filled = fill(pat, words, rng, time_limit=max(left, 0.1), **options)
         if filled is not None:
             return pat, filled, tries
     raise RuntimeError(f'no filled puzzle within {time_limit} s ({tries} patterns tried)')
@@ -256,10 +243,10 @@ def generate_filled(words, rng=None, time_limit=30.0, per_pattern=2.0, **options
 
 if __name__ == '__main__':
     import sys
+    from . import collection
     seed = int(sys.argv[1]) if len(sys.argv) > 1 else None
-    min_score = int(sys.argv[2]) if len(sys.argv) > 2 else 1
     t0 = time.monotonic()
-    wl = WordList.load(min_score=min_score)
+    wl = WordList.from_answers(r['answer'] for r in collection.read())
     t1 = time.monotonic()
     pat, filled, tries = generate_filled(wl, random.Random(seed))
     t2 = time.monotonic()

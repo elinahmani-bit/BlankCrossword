@@ -1,1 +1,1 @@
-python3 tools/build-wordlist.py
+python3 tools/build-collection.py

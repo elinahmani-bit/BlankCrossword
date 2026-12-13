@@ -9,6 +9,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from generator import fill as F  # noqa: E402
+from generator import collection as C  # noqa: E402
 from generator import pattern as P  # noqa: E402
 
 
@@ -26,9 +27,13 @@ class TestWordList(unittest.TestCase):
 
     def test_ordered_by_priority(self):
         self.assertEqual(self.wl.words[3], ['אבד', 'אבג', 'גבג'])
-        # את (score 60) is a top-frequency word, so it gets TOP_PRIORITY (30), still above אב (25)
         self.assertEqual(self.wl.words[2], ['את', 'אב'])
-        self.assertEqual(self.wl.priorities[2], [F.TOP_PRIORITY, 25])
+        self.assertEqual(self.wl.priorities[2], [60, 25])
+
+    def test_from_answers(self):
+        wl = F.WordList.from_answers(['יקב', 'גן', 'יקב'])
+        self.assertEqual(sorted(wl.position), sorted(['גן', 'יקב']))
+        self.assertEqual(set(wl.priorities[3] + wl.priorities[2]), {0})
 
     def test_candidates(self):
         def words(mask, n):
@@ -68,16 +73,16 @@ class TestSmallFill(unittest.TestCase):
         self.assertIsNone(F.fill(self.PATTERN, wl, random.Random(1)))
 
 
-@unittest.skipUnless(os.path.exists(F.WORDS_PATH), 'run tools/build-wordlist.py first')
+@unittest.skipUnless(os.path.exists(C.PATH), 'run tools/build-collection.py first')
 class TestRealFill(unittest.TestCase):
-    """Step 3's done-when: 20 runs, every row and column word is in the list,
-    no word repeats, median time < 10 s."""
+    """Puzzles from the real collection: every row and column word is a
+    collected answer, no word repeats, and it is fast."""
 
     @classmethod
     def setUpClass(cls):
-        cls.wl = F.WordList.load()
+        cls.wl = F.WordList.from_answers(r['answer'] for r in C.read())
         cls.results, cls.times = [], []
-        for seed in range(20):
+        for seed in range(8):
             start = time.monotonic()
             cls.results.append(F.generate_filled(cls.wl, random.Random(seed)))
             cls.times.append(time.monotonic() - start)

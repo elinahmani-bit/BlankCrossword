@@ -938,8 +938,8 @@ function restoreState(data) {
 
 // ===== Generated puzzles (🎲) =====
 // The local helper (hint-server.py, POST /generate) builds a new puzzle: a
-// black-cell pattern and words from its word list, and clues from Claude. It
-// arrives as definitions text plus the solution; the grid starts empty, as
+// black-cell pattern filled with answers from the collection of solved
+// puzzles, each with one of its real clues (no AI). It arrives as definitions text plus the solution; the grid starts empty, as
 // with a newspaper puzzle. The solution is kept and saved with the puzzle.
 const GENERATE_URL = 'http://127.0.0.1:8765/generate'; // same helper as HINT_URL
 let puzzleExtras = {}; // { solution, generated: { seed, date } } of a generated puzzle
@@ -978,7 +978,7 @@ async function generatePuzzle() {
   const seconds = () => Math.round((Date.now() - started) / 1000);
   const tick = () => {
     button.textContent = `⏳ ${seconds()} ש׳`;
-    setStatus(`🎲 יוצר תשבץ חדש… ${seconds()} שניות (בדרך כלל 30–60)`);
+    setStatus(`🎲 יוצר תשבץ חדש… ${seconds()} שניות (בדרך כלל כמה שניות)`);
   };
   button.disabled = true;
   tick();

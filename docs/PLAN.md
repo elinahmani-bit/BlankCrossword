@@ -159,13 +159,13 @@ Security: the helper listens on 127.0.0.1 only, accepts requests only from the a
 
 The helper can also build a whole new puzzle (how it works, procedures and settings: [GENERATOR-GUIDE.md](GENERATOR-GUIDE.md); design and results: [GENERATOR-PLAN.md](GENERATOR-PLAN.md)):
 
-- **🎲 צור תשבץ** (next to 🔍 חלץ טקסט) asks the helper (`POST /generate`). It takes about 30–60 s, shown as a seconds counter on the button and in the status line.
-  - The helper chooses a black-cell pattern shaped like the newspaper's and fills it with words from its local word list (`data/words.txt`, built by `python3 tools/build-wordlist.py`, which needs Hspell). That part takes well under a second.
-  - One `claude -p` call then writes the clues, at about $0.07–0.27 per puzzle.
+- **🎲 צור תשבץ** (next to 🔍 חלץ טקסט) asks the helper (`POST /generate`). It usually takes a few seconds (rarely up to ~15), shown as a seconds counter on the button and in the status line.
+  - The helper chooses a black-cell pattern shaped like the newspaper's and fills it with answers from the **collection** (`data/collection.tsv`, built by `python3 tools/build-collection.py` from your solved puzzles).
+  - Each answer gets one of its real clues from the collection. There is no AI and no cost.
 - **What arrives:** the clues as definitions text, in the newspaper's layout, plus the solution. The grid starts empty, like a newspaper puzzle, and everything else (hints, 🔍, undo, save) works as usual.
 - **Asking first:** if a puzzle or definitions are on the screen, a dialog asks before replacing them.
 - **File name:** Save then suggests `generated-<date>-<seed>.json`, so the previous puzzle's file isn't overwritten by accident.
-- **Errors:** if the helper isn't running (or the word list is missing), the status line says so.
+- **Errors:** if the helper isn't running (or the collection is missing), the status line says so.
 - **One at a time:** the helper generates one puzzle at a time. A second request gets "already generating".
 
 ### Solving aids (generated puzzles only)

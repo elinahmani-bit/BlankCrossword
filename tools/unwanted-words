@@ -1,9 +1,11 @@
-# Words never used in generated puzzles because they don't belong in a
-# crossword: valid Hspell forms that are odd, archaic, non-standard or too
-# awkward (offensive words go in tools/blocked-words instead).
+# Answers never used in generated puzzles because you don't want them
+# (offensive words go in tools/blocked-words instead).
 # One word per line, exact form (final letters may be written either way);
 # other inflections of the same word are not affected, so list each one.
 # Lines starting with # are comments; you can add a note after a word:
 #   המחישיני   # awkward verb form
-# Rebuild after editing: python3 tools/build-wordlist.py (then restart the helper)
+# After editing by hand, restart the helper (👎 takes effect at once).
 
+הבינוני   # 👎 2026-12-09, puzzle seed 91174416
+רור   # 👎 2026-12-09, puzzle seed 91174416
+סמנכ   # 👎 2026-12-10, puzzle seed 116480419

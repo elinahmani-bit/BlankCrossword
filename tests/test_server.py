@@ -1,4 +1,5 @@
-"""Tests for hint-server.py's endpoints, with a fake Claude (no real calls).
+"""Tests for hint-server.py's endpoints. Puzzles come from the real collection
+(data/collection.tsv); hints use a fake Claude (no real calls).
 Run: python3 -m unittest discover -s tests"""
 
 import importlib.util
@@ -22,14 +23,11 @@ ORIGIN = 'http://localhost:8000'   # one of the allowed origins
 
 
 def fake_claude(system, user, schema):
-    """Clues: a different made-up clue per answer. Hints: one candidate."""
-    if 'clues' in schema['properties']:
-        ids = re.findall(r'^(\d+)\. ', user, re.M)
-        return {'clues': [{'id': int(i), 'clue': f'הגדרה מספר {i}'} for i in ids]}, 0.05
+    """Hints: one candidate."""
     return {'nudge': 'רמז', 'candidates': [{'answer': 'שלום', 'confidence': 'high'}]}, 0.01
 
 
-@unittest.skipUnless(os.path.exists(server.gen_fill.WORDS_PATH), 'run tools/build-wordlist.py first')
+@unittest.skipUnless(os.path.exists(server.gen_collection.PATH), 'run tools/build-collection.py first')
 class TestServer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -63,11 +61,16 @@ class TestServer(unittest.TestCase):
         self.assertTrue(all(len(row) == 12 and re.fullmatch(r'[א-ת.]+', row) for row in data['solution']))
         self.assertTrue(data['definitions'].startswith('אופקי:\nא. '))
         self.assertIn('\nאנכי:\n1. ', data['definitions'])
-        # Every word of the solution has a clue: count them
-        words = sum(len([w for w in line.split('.') if len(w) >= 2])
-                    for line in data['solution'] + [''.join(r[c] for r in data['solution']) for c in range(12)])
-        self.assertEqual(data['definitions'].count('הגדרה מספר'), words)
-        self.assertAlmostEqual(data['cost_usd'], 0.05)
+        # Every word is a collected answer, and gets one of its real clues, in reading order
+        index = server.gen_clues.clue_index(server.gen_collection.read())
+        lines = data['solution'] + [''.join(r[c] for r in data['solution']) for c in range(12)]
+        answers = [w for line in lines for w in line.split('.') if len(w) >= 2]
+        clues = [c for line in data['definitions'].splitlines() if re.match(r'^[א-ת\d]+\. ', line)
+                 for c in line.split('. ', 1)[1].split(' / ')]
+        self.assertEqual(len(clues), len(answers))
+        for answer, clue in zip(answers, clues):
+            self.assertIn(clue, index[answer], answer)
+        self.assertNotIn('cost_usd', data)
 
     def test_same_seed_same_puzzle(self):
         a = self.post('/generate', {'seed': 7})[1]
@@ -95,15 +98,32 @@ class TestServer(unittest.TestCase):
         finally:
             server._generate_lock.release()
 
-    def test_missing_word_list(self):
-        saved_words, saved_path = server._words, server.gen_fill.WORDS_PATH
-        server._words, server.gen_fill.WORDS_PATH = None, os.path.join(ROOT, 'data', 'no-such-file.txt')
+    def test_missing_collection(self):
+        saved_words, saved_path = server._words, server.gen_collection.PATH
+        server._words, server.gen_collection.PATH = None, os.path.join(ROOT, 'data', 'no-such-file.tsv')
         try:
             status, data = self.post('/generate', {})
             self.assertEqual(status, 503)
-            self.assertIn('build-wordlist', data['error'])
+            self.assertIn('build-collection', data['error'])
         finally:
-            server._words, server.gen_fill.WORDS_PATH = saved_words, saved_path
+            server._words, server.gen_collection.PATH = saved_words, saved_path
+
+    def test_collection_reloaded_when_rebuilt(self):
+        import tempfile
+        rows = server.gen_collection.read()
+        saved_path = server.gen_collection.PATH
+        with tempfile.TemporaryDirectory() as tmp:
+            server.gen_collection.PATH = os.path.join(tmp, 'collection.tsv')
+            try:
+                server.gen_collection.write(rows, server.gen_collection.PATH)
+                word = rows[-1]['answer']
+                self.assertIn(word, server.word_list())
+                server.gen_collection.write([r for r in rows if r['answer'] != word], server.gen_collection.PATH)
+                os.utime(server.gen_collection.PATH, (1, 1))     # a different stamp, even within one second
+                self.assertNotIn(word, server.word_list())
+            finally:
+                server.gen_collection.PATH = saved_path
+                server._words = None
 
     def test_unwanted(self):
         import tempfile
