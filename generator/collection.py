@@ -7,8 +7,8 @@ File: data/collection.tsv (git-ignored: newspaper clues aren't ours to publish)
     answer<TAB>clue<TAB>source<TAB>where
   - answer: as in the grid: Hebrew letters only, no spaces, no final letter forms
   - clue:   the clue, as printed
-  - source: 'puzzle' (a solved newspaper puzzle); later also 'wiktionary', 'wikipedia'
-  - where:  for puzzles, the file and line ("2025-10-31 א"); for other sources, a reference
+  - source: 'puzzle' (a solved newspaper puzzle) or 'wikipedia' (tools/add-wikipedia.py)
+  - where:  for puzzles, the file and line ("2025-10-31 א"); for Wikipedia, the article title
 One row per (answer, clue) pair; an answer may have several clues.
 """
 
@@ -68,3 +68,8 @@ def write(rows, path=PATH):
         writer = csv.DictWriter(f, FIELDS, delimiter='\t', lineterminator='\n')
         writer.writeheader()
         writer.writerows(rows)
+
+
+def sorted_rows(rows):
+    """Rows in the file's order: by answer length, answer, clue."""
+    return sorted(rows, key=lambda r: (len(r['answer']), r['answer'], r['clue']))

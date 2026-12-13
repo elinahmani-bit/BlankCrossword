@@ -61,6 +61,16 @@ class TestCollection(unittest.TestCase):
         ])
         self.assertTrue(all(r['source'] == 'puzzle' for r in rows))
 
+    def test_rebuild_keeps_other_sources(self):
+        self.save('2025-01-03.json', puzzle([{'clue': 'אזור', 'answer': 'חבל'}]))
+        out = os.path.join(self.folder, 'collection.tsv')
+        C.write([{'answer': 'שקט', 'clue': 'דממה', 'source': 'wikipedia', 'where': 'שקט'},
+                 {'answer': 'ישנ', 'clue': 'מחוק', 'source': 'puzzle', 'where': 'old'}], out)
+        subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'build-collection.py'),
+                        '--puzzles', self.folder, '--out', out], check=True, capture_output=True)
+        self.assertEqual([(r['answer'], r['source']) for r in C.read(out)],
+                         [('חבל', 'puzzle'), ('שקט', 'wikipedia')])     # old puzzle rows are rebuilt
+
 
 if __name__ == '__main__':
     unittest.main()

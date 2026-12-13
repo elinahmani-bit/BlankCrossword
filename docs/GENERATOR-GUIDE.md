@@ -19,7 +19,7 @@ hint-server.py (local helper)
 app: definitions list + empty grid; solution kept for ✔ / 🔤 / 📖 / 👎
 ```
 
-Everything runs locally. There is no AI and no cost.
+Everything runs locally. Generating uses no AI and costs nothing. (Claude is used only once, offline, to shorten Wikipedia definitions when entries are added.)
 
 ## 1. The collection
 
@@ -28,12 +28,12 @@ Everything runs locally. There is no AI and no cost.
 `data/collection.tsv` is a table of answers with their clues, one pair per line: `answer<TAB>clue<TAB>source<TAB>where`.
 - **answer:** Hebrew letters only, with no spaces and no final letter forms (שלום is written שלומ).
 - **clue:** the clue as printed in the newspaper.
-- **source:** `puzzle` for now. Later sources (Wiktionary, Wikipedia) will get their own name.
-- **where:** the puzzle and line it came from, e.g. `2025-10-31 א`.
+- **source:** `puzzle` (a solved newspaper puzzle) or `wikipedia` (see "Adding from Wikipedia" below).
+- **where:** the puzzle and line it came from (`2025-10-31 א`), or the Wikipedia article title.
 
 An answer may have several lines, one per different clue. A pair repeated in another week is kept once.
 
-Today it holds about 1,600 pairs for 1,550 answers (2 letters: 110 · 3: 420 · 4: 359 · 5: 375 · 6: 213 · 7+: 77).
+Today it holds about 1,780 pairs for 1,730 answers: about 1,550 from puzzles and 174 from Wikipedia (by length, 2: 110 · 3: 479 · 4: 427 · 5: 407 · 6: 227 · 7+: 78).
 
 `data/` is **not in git**, because the newspaper's clues aren't ours to publish.
 
@@ -47,7 +47,27 @@ It reads every puzzle in `~/Insync/Crosswords` and keeps each fully solved word 
 - **generated puzzles** (files with a `solution`): their answers came from the collection anyway, and older ones have AI-written clues;
 - unfinished answers (with `_`), and words without a clue.
 
-**Rebuild when** you save newly solved puzzles. The helper notices the rebuilt file on the next 🎲, so there's no need to restart it.
+**Rebuild when** you save newly solved puzzles. The rebuild replaces only the `puzzle` rows; rows from other sources are kept as they are. The helper notices the rebuilt file on the next 🎲, so there's no need to restart it.
+
+### Adding from Wikipedia
+
+```bash
+python3 tools/add-wikipedia.py                 # the next 200 entries (about $0.40)
+python3 tools/add-wikipedia.py --dry-run       # only show which entries would be picked
+python3 tools/add-wikipedia.py --count 100 --category "מקומות וגאוגרפיה"
+```
+
+The source is `Wikipedia/categories/all_categorized.csv`, built by your scripts in `Wikipedia/`. Its definitions are the articles' first sentences. The tool works in three steps:
+
+1. **Select:** from the category (default "מושגים ושמות עצם"), it keeps single words of 3–7 letters and drops placeholder definitions ("קטגוריה:…") and surnames or first names. It ranks the rest by how common the word is in the subtitle frequency list (`data/he_freq_50k.txt`) and takes the top `--count`.
+2. **Shorten:** Claude gets 50 entries per call, with 40 of your solved clues as style examples. It turns each definition into a short clue, or rejects the entry (the title of a work, a brand, a name, an obscure word). Code then rejects a clue that contains the answer (חצי → "מחצית"), is over 40 characters, or contains `/`.
+3. **Save:** accepted entries are added to the collection (`source=wikipedia`). Rejected ones go to `data/wikipedia-skipped.tsv` with the reason.
+
+**How it remembers:** a word is never picked again if it's already in the collection, in `wikipedia-skipped.tsv`, or in either word list. So each run takes the next most common words.
+
+**Removing a Wikipedia entry:** if you delete its row from the collection, the next run will pick it again. To keep it out, also add it to `tools/unwanted-words` (or 👎 it in a puzzle).
+
+The first run (2026-12-13) took 200 entries: 174 added, 26 skipped, $0.38. Claude clues the familiar meaning when the article is about a rare one (כדי → "על מנת", although the article is about an amora).
 
 ### Removing words
 
@@ -97,7 +117,7 @@ Every answer already has at least one real clue. `pick_clues` in `generator/clue
 
 The clues are laid out as the newspaper's definitions text (`אופקי:` / `א. … / …`, `אנכי:` / `1. … / …`). The app parses it exactly like an OCR'd puzzle.
 
-**What to expect:** you'll meet answers and clues you've solved before. The more puzzles you solve and save, the larger the collection and the more varied the puzzles. The next planned step is to expand the collection from Wikipedia/Wiktionary.
+**What to expect:** you'll meet answers and clues you've solved before. The more puzzles you solve and save, the larger the collection and the more varied the puzzles. Adding Wikipedia entries (section 1) widens it further.
 
 ## 4. Procedures
 
@@ -108,6 +128,7 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | **Check / reveal** | ✔ בדוק marks wrong cells in red · 🔤 גלה אות · 📖 גלה מילה (undoable) |
 | **Drop a bad answer** | cursor on it → 👎 → confirm |
 | **Add newly solved puzzles** | save them in ~/Insync/Crosswords → `tools/build.sh` (no restart needed) |
+| **Add more Wikipedia entries** | `python3 tools/add-wikipedia.py [--count N] [--category …]` (no restart needed) |
 | **Try generation without the app** | `python3 -m generator.pattern [seed]` prints a pattern · `python3 -m generator.fill [seed]` prints a filled grid · `python3 -m generator.clues [seed]` prints answers and clues and saves `data/samples/seed-<n>.json`, loadable with 📂 טען → ממיקום אחר |
 | **Run the tests** | `python3 -m unittest discover -s tests` (about a minute; hint tests use a fake Claude) |
 | **Keep your word choices** | commit `tools/unwanted-words` now and then; it's in git |
@@ -121,6 +142,18 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | `--puzzles` | `~/Insync/Crosswords` | Folder of solved puzzles |
 | `--out` | `data/collection.tsv` | Output file |
 | `ANSWER_RE` | 2–14 Hebrew letters | Answers kept |
+
+### Wikipedia (`tools/add-wikipedia.py`, `generator/wikipedia.py`)
+
+| Setting | Default | Effect |
+|---|---|---|
+| `--count` | 200 | Entries picked per run |
+| `--category` | מושגים ושמות עצם | Category in all_categorized.csv |
+| `--batch` | 50 | Entries per Claude call |
+| `--model` | `opus` (or `HINT_MODEL`) | Claude model |
+| `MIN_LEN`, `MAX_LEN` | 3, 7 | Answer lengths picked |
+| `MAX_CLUE_LEN` | 40 | Longest clue accepted |
+| `SYSTEM_PROMPT` | | The rules for clues and for rejecting entries |
 
 ### Pattern (`generator/pattern.py`), applies after a helper restart
 
@@ -160,12 +193,15 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | `tools/build-collection.py`, `tools/build.sh` | build the collection | yes |
 | `tools/blocked-words`, `tools/unwanted-words` | words left out | yes |
 | `generator/collection.py` | reads solved puzzles; reads and writes the collection | yes |
+| `tools/add-wikipedia.py`, `generator/wikipedia.py` | add Wikipedia entries with Claude-shortened clues | yes |
 | `generator/pattern.py` | black-cell patterns | yes |
 | `generator/fill.py` | answer index + grid filler | yes |
 | `generator/clues.py` | picks clues, definitions text | yes |
 | `generator/blocklists.py` | reads and appends the two lists | yes |
-| `generator/claude_cli.py` | runs `claude -p` (for 💡 hints) | yes |
+| `generator/claude_cli.py` | runs `claude -p` (for 💡 hints and Wikipedia clues) | yes |
 | `hint-server.py` | helper: `/hint`, `/generate`, `/unwanted`, and serves the app | yes |
 | `tests/` | unit and endpoint tests | yes |
 | `data/collection.tsv` | the collection | **no** |
+| `data/wikipedia-skipped.tsv` | Wikipedia entries rejected, never picked again | **no** |
+| `data/he_freq_50k.txt` | subtitle frequency list, used to rank Wikipedia entries | **no** |
 | `data/samples/` | puzzles from `python3 -m generator.clues` | **no** |
