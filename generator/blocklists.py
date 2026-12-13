@@ -78,3 +78,21 @@ def append(word, note='', path=None):
                 f.write('\n')
             f.write(word + (f'   # {note}' if note else '') + '\n')
     return True
+
+
+def remove(word, path=None):
+    """Take a word off a list (default: unwanted-words), keeping every other line
+    and comment. Returns False if it wasn't listed."""
+    word = normalize(word)
+    path = path or UNWANTED
+    if not word or not os.path.exists(path):
+        return False
+    with _lock:
+        with open(path, encoding='utf-8') as f:
+            lines = f.readlines()
+        kept = [line for line in lines if normalize(line.split('#', 1)[0]) != word]
+        if len(kept) == len(lines):
+            return False
+        with open(path, 'w', encoding='utf-8') as f:
+            f.writelines(kept)
+    return True

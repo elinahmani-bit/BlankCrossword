@@ -167,6 +167,7 @@ The helper can also build a whole new puzzle (how it works, procedures and setti
 - **File name:** Save then suggests `generated-<date>-<seed>.json`, so the previous puzzle's file isn't overwritten by accident.
 - **Errors:** if the helper isn't running (or the collection is missing), the status line says so.
 - **One at a time:** the helper generates one puzzle at a time. A second request gets "already generating".
+- **📚 The collection editor** (next to 🎲) opens `collection.html` in a new tab, to view, search, edit, add and delete answer/clue pairs (see GENERATOR-GUIDE.md).
 
 ### Solving aids (generated puzzles only)
 

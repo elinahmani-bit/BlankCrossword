@@ -72,5 +72,71 @@ class TestCollection(unittest.TestCase):
                          [('חבל', 'puzzle'), ('שקט', 'wikipedia')])     # old puzzle rows are rebuilt
 
 
+
+class TestEditing(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        d = self.dir.name
+        self.path, self.removed, self.skipped = (os.path.join(d, n) for n in ('c.tsv', 'removed.tsv', 'skipped.tsv'))
+        C.write([
+            {'answer': 'חבל', 'clue': 'אזור', 'source': 'puzzle', 'where': '2025-01-03 א'},
+            {'answer': 'חבל', 'clue': 'מיתר', 'source': 'puzzle', 'where': '2025-01-10 ב'},
+            {'answer': 'שקט', 'clue': 'דממה', 'source': 'wikipedia', 'where': 'שקט'},
+        ], self.path)
+        self.kw = {'path': self.path, 'removed_path': self.removed, 'skipped_path': self.skipped}
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def pairs(self):
+        return [(r['answer'], r['clue'], r['source']) for r in C.read(self.path)]
+
+    def test_add(self):
+        row = C.add(' שלום ', '  היפך  מלחמה ', self.path)
+        self.assertEqual((row['answer'], row['clue'], row['source']), ('שלומ', 'היפך מלחמה', 'manual'))
+        self.assertIn(('שלומ', 'היפך מלחמה', 'manual'), self.pairs())
+        for answer, clue in (('שלום', 'היפך מלחמה'), ('ש', 'קצר'), ('abc', 'x'), ('שלום', ''),
+                             ('שלום', 'א / ב'), ('שלום', 'א' * 101)):
+            with self.assertRaises(C.EditError, msg=(answer, clue)):
+                C.add(answer, clue, self.path)
+
+    def test_edit_puzzle_row(self):
+        row = C.edit('חבל', 'אזור', 'חבל', 'מחוז', **self.kw)
+        self.assertEqual((row['clue'], row['source'], row['where']), ('מחוז', 'edited', '2025-01-03 א'))
+        self.assertEqual(C.read_removed(self.removed), {('חבל', 'אזור')})
+        with self.assertRaises(C.EditError):
+            C.edit('חבל', 'מחוז', 'חבל', 'מיתר', **self.kw)       # that pair exists
+        with self.assertRaises(C.EditError):
+            C.edit('חבל', 'אין כזה', 'חבל', 'x', **self.kw)
+
+    def test_edit_wikipedia_answer_is_remembered(self):
+        C.edit('שקט', 'דממה', 'דממה', 'שקט מוחלט', **self.kw)
+        self.assertIn(('דממה', 'שקט מוחלט', 'wikipedia'), self.pairs())
+        from generator import wikipedia
+        self.assertEqual(wikipedia.read_skipped(self.skipped), {'שקט'})
+
+    def test_delete(self):
+        self.assertEqual(C.delete('חבל', 'אזור', **self.kw), 1)
+        self.assertEqual(C.delete('שקט', 'דממה', **self.kw), 0)
+        self.assertEqual(self.pairs(), [('חבל', 'מיתר', 'puzzle')])
+        self.assertEqual(C.read_removed(self.removed), {('חבל', 'אזור')})
+        from generator import wikipedia
+        self.assertEqual(wikipedia.read_skipped(self.skipped), {'שקט'})
+
+    def test_rebuild_respects_edits(self):
+        folder = os.path.join(self.dir.name, 'puzzles')
+        os.mkdir(folder)
+        with open(os.path.join(folder, '2025-01-03.json'), 'w', encoding='utf-8') as f:
+            json.dump(puzzle([{'clue': 'אזור', 'answer': 'חבל'}, {'clue': 'מיתר', 'answer': 'חבל'},
+                              {'clue': 'כלי', 'answer': 'סיר'}]), f, ensure_ascii=False)
+        C.edit('חבל', 'אזור', 'חבל', 'מחוז', **self.kw)
+        C.delete('חבל', 'מיתר', **self.kw)
+        C.add('גן', 'מקום ירוק', self.path)
+        subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'build-collection.py'), '--puzzles', folder,
+                        '--out', self.path, '--removed', self.removed], check=True, capture_output=True)
+        self.assertEqual(sorted(self.pairs()), sorted([
+            ('גנ', 'מקום ירוק', 'manual'), ('חבל', 'מחוז', 'edited'),
+            ('סיר', 'כלי', 'puzzle'), ('שקט', 'דממה', 'wikipedia')]))
+
 if __name__ == '__main__':
     unittest.main()

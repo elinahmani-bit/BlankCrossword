@@ -154,6 +154,57 @@ class TestServer(unittest.TestCase):
             self.assertEqual(self.post('/unwanted', body)[0], 400, body)
         self.assertEqual(self.post('/unwanted', {'word': 'שלום'}, origin=None)[0], 403)
 
+    def test_collection_editor(self):
+        import tempfile
+        from generator import wikipedia
+        C, B = server.gen_collection, server.blocklists
+        saved = (C.PATH, C.REMOVED, wikipedia.SKIPPED, B.UNWANTED)
+        with tempfile.TemporaryDirectory() as tmp:
+            C.PATH, C.REMOVED, wikipedia.SKIPPED, B.UNWANTED = (
+                os.path.join(tmp, n) for n in ('c.tsv', 'removed.tsv', 'skipped.tsv', 'unwanted-words'))
+            try:
+                C.write([{'answer': 'חבל', 'clue': 'אזור', 'source': 'puzzle', 'where': 'x'}], C.PATH)
+                status, data = self.post('/collection', {'action': 'list'})
+                self.assertEqual(status, 200)
+                self.assertEqual([r['answer'] for r in data['rows']], ['חבל'])
+                self.assertEqual(data['unwanted'], [])
+
+                status, data = self.post('/collection', {'action': 'add', 'answer': 'שלום', 'clue': 'היפך מלחמה'})
+                self.assertEqual((status, data['row']['answer'], data['row']['source']), (200, 'שלומ', 'manual'))
+                self.assertIn('שלומ', server.word_list())                       # used by 🎲 at once
+                self.assertEqual(self.post('/collection', {'action': 'add', 'answer': 'שלום', 'clue': 'היפך מלחמה'})[0], 409)
+
+                status, data = self.post('/collection', {'action': 'edit', 'answer': 'חבל', 'clue': 'אזור',
+                                                         'new_answer': 'חבל', 'new_clue': 'מחוז'})
+                self.assertEqual((status, data['row']['source']), (200, 'edited'))
+                self.assertEqual(C.read_removed(), {('חבל', 'אזור')})
+
+                status, data = self.post('/collection', {'action': 'delete', 'answer': 'שלומ', 'clue': 'היפך מלחמה'})
+                self.assertEqual((status, data), (200, {'left': 0}))
+                self.assertNotIn('שלומ', server.word_list())
+
+                self.assertEqual(self.post('/collection', {'action': 'unwanted', 'answer': 'חבל', 'on': True})[0], 200)
+                self.assertNotIn('חבל', server.word_list())
+                self.assertEqual(self.post('/collection', {'action': 'list'})[1]['unwanted'], ['חבל'])
+                self.assertEqual(self.post('/collection', {'action': 'unwanted', 'answer': 'חבל', 'on': False})[0], 200)
+                self.assertIn('חבל', server.word_list())
+
+                for body in ({'action': 'nope'}, {}, {'action': 'add', 'answer': 'שלום'}, [1], b'{bad',
+                             {'action': 'edit', 'answer': 1, 'clue': 'x', 'new_answer': 'x', 'new_clue': 'x'},
+                             {'action': 'unwanted', 'answer': 'חבל', 'on': 'yes'}):
+                    self.assertIn(self.post('/collection', body)[0], (400, 409), body)
+                self.assertEqual(self.post('/collection', {'action': 'delete', 'answer': 'אבג', 'clue': 'x'})[0], 409)
+                self.assertEqual(self.post('/collection', {'action': 'list'}, origin=None)[0], 403)
+                self.assertEqual(self.post('/collection', {'action': 'list'}, origin='null')[0], 403)
+            finally:
+                C.PATH, C.REMOVED, wikipedia.SKIPPED, B.UNWANTED = saved
+                server._words = None
+
+    def test_editor_page_served(self):
+        for name in ('collection.html', 'collection.js'):
+            with urllib.request.urlopen(f'{self.url}/{name}', timeout=10) as res:
+                self.assertEqual(res.status, 200)
+
     def test_hint_still_works(self):
         status, data = self.post('/hint', {'clue': 'ברכה', 'pattern': '____', 'anchor': 'both'})
         self.assertEqual(status, 200, data)

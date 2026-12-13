@@ -61,6 +61,8 @@ STATIC_FILES = {
     'app.js': 'text/javascript; charset=utf-8',
     'definitions.js': 'text/javascript; charset=utf-8',
     'style.css': 'text/css; charset=utf-8',
+    'collection.html': 'text/html; charset=utf-8',
+    'collection.js': 'text/javascript; charset=utf-8',
 }
 
 FINALS = str.maketrans('םןץףך', 'מנצפכ')
@@ -278,6 +280,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/unwanted':
             self._unwanted(origin)
             return
+        if self.path == '/collection':
+            self._collection(origin)
+            return
         if self.path != '/hint':
             self._send(404, {'error': 'not found'}, origin)
             return
@@ -392,6 +397,66 @@ class Handler(BaseHTTPRequestHandler):
         print(f'unwanted: {word} ' + ('added to tools/unwanted-words' if added else '(already listed)'),
               file=sys.stderr)
         self._send(200, {'word': word, 'added': added}, origin)
+
+    def _collection(self, origin):
+        """The collection editor (collection.html): list, add, edit, delete, and
+        mark an answer unwanted (or not). Every change is written to the files
+        at once; the generator reloads the collection on the next 🎲."""
+        global _words
+        length = int(self.headers.get('Content-Length') or 0)
+        if length <= 0 or length > MAX_BODY:
+            self._send(400, {'error': 'bad request size'}, origin)
+            return
+        try:
+            req = json.loads(self.rfile.read(length))
+            action = req['action']
+            if not isinstance(req, dict) or not isinstance(action, str):
+                raise ValueError
+            text = {k: req[k] for k in ('answer', 'clue', 'new_answer', 'new_clue') if k in req}
+            if not all(isinstance(v, str) and len(v) <= 300 for v in text.values()):
+                raise ValueError
+        except (ValueError, KeyError, TypeError, AttributeError):
+            self._send(400, {'error': 'bad request'}, origin)
+            return
+        C = gen_collection
+        try:
+            if action == 'list':
+                self._send(200, {'rows': C.read(C.PATH), 'unwanted': sorted(blocklists.read(blocklists.UNWANTED)[0]),
+                                 'blocked': sorted(blocklists.read(blocklists.BLOCKED)[0])}, origin)
+                return
+            if action == 'add':
+                result = {'row': C.add(text['answer'], text['clue'])}
+            elif action == 'edit':
+                result = {'row': C.edit(text['answer'], text['clue'], text['new_answer'], text['new_clue'])}
+            elif action == 'delete':
+                result = {'left': C.delete(text['answer'], text['clue'])}
+            elif action == 'unwanted':
+                word = blocklists.normalize(text['answer'])
+                if not word or not isinstance(req.get('on'), bool):
+                    raise C.EditError('בקשה לא תקינה')
+                if req['on']:
+                    blocklists.append(word, f'אוסף {time.strftime("%Y-%m-%d")}')
+                else:
+                    blocklists.remove(word)
+                result = {'answer': word, 'unwanted': req['on']}
+            else:
+                self._send(400, {'error': 'unknown action'}, origin)
+                return
+        except C.EditError as e:
+            self._send(409, {'error': str(e)}, origin)
+            return
+        except KeyError:
+            self._send(400, {'error': 'bad request'}, origin)
+            return
+        except OSError as e:
+            self._send(500, {'error': f'could not write: {e}'}, origin)
+            return
+        with _words_lock:
+            _words = None          # reload on the next 🎲, even within the same second
+        print(f'collection: {action} {text.get("answer", "")} {text.get("clue", "")}'
+              f'{" → " + text.get("new_answer", "") + " " + text.get("new_clue", "") if action == "edit" else ""}',
+              file=sys.stderr)
+        self._send(200, result, origin)
 
     def log_message(self, fmt, *args):  # keep the console quiet
         pass

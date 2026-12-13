@@ -28,8 +28,8 @@ Everything runs locally. Generating uses no AI and costs nothing. (Claude is use
 `data/collection.tsv` is a table of answers with their clues, one pair per line: `answer<TAB>clue<TAB>source<TAB>where`.
 - **answer:** Hebrew letters only, with no spaces and no final letter forms (שלום is written שלומ).
 - **clue:** the clue as printed in the newspaper.
-- **source:** `puzzle` (a solved newspaper puzzle) or `wikipedia` (see "Adding from Wikipedia" below).
-- **where:** the puzzle and line it came from (`2025-10-31 א`), or the Wikipedia article title.
+- **source:** `puzzle` (a solved newspaper puzzle), `wikipedia` (see "Adding from Wikipedia" below), `edited` (a puzzle row changed in the editor) or `manual` (added in the editor).
+- **where:** the puzzle and line it came from (`2025-10-31 א`), the Wikipedia article title, or the date it was added in the editor.
 
 An answer may have several lines, one per different clue. A pair repeated in another week is kept once.
 
@@ -47,7 +47,26 @@ It reads every puzzle in `~/Insync/Crosswords` and keeps each fully solved word 
 - **generated puzzles** (files with a `solution`): their answers came from the collection anyway, and older ones have AI-written clues;
 - unfinished answers (with `_`), and words without a clue.
 
-**Rebuild when** you save newly solved puzzles. The rebuild replaces only the `puzzle` rows; rows from other sources are kept as they are. The helper notices the rebuilt file on the next 🎲, so there's no need to restart it.
+**Rebuild when** you save newly solved puzzles. The rebuild replaces only the `puzzle` rows; rows from other sources (`wikipedia`, `edited`, `manual`) are kept as they are, and puzzle pairs you edited or deleted in the editor stay out. The helper notices the rebuilt file on the next 🎲, so there's no need to restart it.
+
+### The editor (📚)
+
+Open it with **📚** next to 🎲 in the app, or at http://127.0.0.1:8765/collection.html. It needs the helper (`./startHint.sh`).
+
+- **Search:** by text (in the answer or the clue), or by a letter pattern (`ש??ה`: `?` is any letter, and the pattern sets the length). Filter by length, source, and state (in use / not in use); sort by answer, length or source.
+- **✏️ Edit** the answer or the clue (Enter saves, Esc cancels). **🗑 Delete** (a second click confirms). **➕ Add** a new pair at the top.
+- **🚫** stops using an answer in new puzzles (all its clues). It adds the answer to `tools/unwanted-words`, like 👎. **✅** brings it back. Answers in `blocked-words` show as "חסום" and can only be changed in the file.
+
+Every change is written to the files at once, and the next 🎲 uses it, without a restart. Changes are kept through rebuilds and Wikipedia runs:
+
+| Change | Recorded |
+|---|---|
+| Edit a puzzle row | the row becomes `edited`; the old pair goes to `data/collection-removed.tsv`, so the rebuild doesn't bring it back |
+| Delete a puzzle row | the pair goes to `data/collection-removed.tsv` |
+| Delete a Wikipedia row (or change its answer) | the word goes to `data/wikipedia-skipped.tsv`, so it is never picked again |
+| Add a pair | a `manual` row |
+
+To restore a deleted puzzle pair, delete its line from `data/collection-removed.tsv` and run `tools/build.sh`.
 
 ### Adding from Wikipedia
 
@@ -65,7 +84,7 @@ The source is `Wikipedia/categories/all_categorized.csv`, built by your scripts 
 
 **How it remembers:** a word is never picked again if it's already in the collection, in `wikipedia-skipped.tsv`, or in either word list. So each run takes the next most common words.
 
-**Removing a Wikipedia entry:** if you delete its row from the collection, the next run will pick it again. To keep it out, also add it to `tools/unwanted-words` (or 👎 it in a puzzle).
+**Removing a Wikipedia entry:** delete it in the editor (📚), which also records it as skipped. (Deleting the line from the file by hand doesn't, so the next run would pick it again.)
 
 The first run (2026-12-13) took 200 entries: 174 added, 26 skipped, $0.38. Claude clues the familiar meaning when the article is about a rare one (כדי → "על מנת", although the article is about an amora).
 
@@ -128,6 +147,7 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | **Check / reveal** | ✔ בדוק marks wrong cells in red · 🔤 גלה אות · 📖 גלה מילה (undoable) |
 | **Drop a bad answer** | cursor on it → 👎 → confirm |
 | **Add newly solved puzzles** | save them in ~/Insync/Crosswords → `tools/build.sh` (no restart needed) |
+| **View, edit, add or delete pairs** | 📚 in the app (or http://127.0.0.1:8765/collection.html) |
 | **Add more Wikipedia entries** | `python3 tools/add-wikipedia.py [--count N] [--category …]` (no restart needed) |
 | **Try generation without the app** | `python3 -m generator.pattern [seed]` prints a pattern · `python3 -m generator.fill [seed]` prints a filled grid · `python3 -m generator.clues [seed]` prints answers and clues and saves `data/samples/seed-<n>.json`, loadable with 📂 טען → ממיקום אחר |
 | **Run the tests** | `python3 -m unittest discover -s tests` (about a minute; hint tests use a fake Claude) |
@@ -199,9 +219,11 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | `generator/clues.py` | picks clues, definitions text | yes |
 | `generator/blocklists.py` | reads and appends the two lists | yes |
 | `generator/claude_cli.py` | runs `claude -p` (for 💡 hints and Wikipedia clues) | yes |
-| `hint-server.py` | helper: `/hint`, `/generate`, `/unwanted`, and serves the app | yes |
+| `collection.html`, `collection.js` | the collection editor (📚) | yes |
+| `hint-server.py` | helper: `/hint`, `/generate`, `/unwanted`, `/collection`, and serves the app | yes |
 | `tests/` | unit and endpoint tests | yes |
 | `data/collection.tsv` | the collection | **no** |
+| `data/collection-removed.tsv` | puzzle pairs edited or deleted in the editor, left out by rebuilds | **no** |
 | `data/wikipedia-skipped.tsv` | Wikipedia entries rejected, never picked again | **no** |
 | `data/he_freq_50k.txt` | subtitle frequency list, used to rank Wikipedia entries | **no** |
 | `data/samples/` | puzzles from `python3 -m generator.clues` | **no** |

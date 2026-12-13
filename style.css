@@ -513,6 +513,19 @@ body.resizing iframe {
   background: #4a148c;
 }
 
+.source-actions > .collection-link {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  text-decoration: none;
+  background: #546e7a;
+}
+
+.source-actions > .collection-link:hover {
+  background: #37474f;
+}
+
 .dialog-text {
   max-width: 340px;
   line-height: 1.6;

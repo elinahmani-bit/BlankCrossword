@@ -42,6 +42,19 @@ class TestBlocklists(unittest.TestCase):
             B.append('a', path=self.path)
 
 
+class TestRemove(unittest.TestCase):
+    def test_remove(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'list')
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write('# header\nשלום   # a note\nגן\n')
+            self.assertTrue(B.remove('שלומ', path))
+            self.assertFalse(B.remove('שלום', path))
+            self.assertFalse(B.remove('x', path))
+            with open(path, encoding='utf-8') as f:
+                self.assertEqual(f.read(), '# header\nגן\n')
+
+
 class TestWordListRemove(unittest.TestCase):
     def test_removed_word_is_never_a_candidate(self):
         wl = F.WordList([('אבג', 30), ('אבד', 20)])
