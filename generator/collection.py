@@ -73,11 +73,6 @@ def puzzle_files(folder=PUZZLES):
     return puzzles
 
 
-def solved_pairs(folder=PUZZLES):
-    """(answer, clue, where) for every fully solved word of the newspaper puzzles in the folder."""
-    return [pair for puzzle in puzzle_files(folder) for pair in puzzle['pairs']]
-
-
 def read_imported(path=None):
     """Names of the puzzles already imported."""
     path = path or IMPORTED
@@ -143,6 +138,14 @@ def write(rows, path=PATH):
     os.makedirs(folder, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=folder, prefix='.collection-', suffix='.tmp')
     try:
+        # mkstemp makes the file private (0600): keep the old file's mode, or the usual one
+        if os.path.exists(path):
+            mode = os.stat(path).st_mode & 0o777
+        else:
+            umask = os.umask(0)
+            os.umask(umask)
+            mode = 0o666 & ~umask
+        os.chmod(tmp, mode)
         with os.fdopen(fd, 'w', encoding='utf-8', newline='') as f:
             writer = csv.DictWriter(f, FIELDS, delimiter='\t', lineterminator='\n', extrasaction='ignore')
             writer.writeheader()

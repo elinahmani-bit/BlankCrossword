@@ -99,6 +99,11 @@ class TestEditing(unittest.TestCase):
     def pairs(self):
         return [(r['answer'], r['clue'], r['source']) for r in C.read(self.path)]
 
+    def test_write_keeps_a_normal_mode(self):
+        os.chmod(self.path, 0o644)
+        C.add('גן', 'מקום ירוק', self.path)
+        self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o644)
+
     def test_add(self):
         row = C.add(' שלום ', '  היפך  מלחמה ', self.path)
         self.assertEqual((row['answer'], row['clue'], row['source']), ('שלומ', 'היפך מלחמה', 'manual'))
