@@ -28,26 +28,29 @@ Everything runs locally. Generating uses no AI and costs nothing. (Claude is use
 `data/collection.tsv` is a table of answers with their clues, one pair per line: `answer<TAB>clue<TAB>source<TAB>where`.
 - **answer:** Hebrew letters only, with no spaces and no final letter forms (שלום is written שלומ).
 - **clue:** the clue as printed in the newspaper.
-- **source:** `puzzle` (a solved newspaper puzzle), `wikipedia` (see "Adding from Wikipedia" below), `edited` (a puzzle row changed in the editor) or `manual` (added in the editor).
+- **source:** `puzzle` (a solved newspaper puzzle), `wikipedia` (see "Adding from Wikipedia" below) or `manual` (added in the editor).
 - **where:** the puzzle and line it came from (`2025-10-31 א`), the Wikipedia article title, or the date it was added in the editor.
 
 An answer may have several lines, one per different clue. A pair repeated in another week is kept once.
 
-Today it holds about 1,780 pairs for 1,730 answers: about 1,550 from puzzles and 174 from Wikipedia (by length, 2: 110 · 3: 479 · 4: 427 · 5: 407 · 6: 227 · 7+: 78).
+Today (2026-12-13) it holds 1,948 pairs for 1,901 answers: 1,601 pairs from puzzles and 347 from Wikipedia.
 
 `data/` is **not in git**, because the newspaper's clues aren't ours to publish.
 
-### How it is built
+### Importing solved puzzles
+
+The collection is the **master copy**. Each solved puzzle is imported into it once:
 
 ```bash
 python3 tools/build-collection.py     # or: tools/build.sh   (about a second)
 ```
 
-It reads every puzzle in `~/Insync/Crosswords` and keeps each fully solved word that has a clue. It skips:
-- **generated puzzles** (files with a `solution`): their answers came from the collection anyway, and older ones have AI-written clues;
-- unfinished answers (with `_`), and words without a clue.
+- **What is imported:** each newspaper puzzle in `~/Insync/Crosswords` that isn't listed in `data/imported-puzzles` yet. Its solved answers are added with their clues, and its name is added to the list.
+- **Skipped:** generated puzzles (files with a `solution`), and pairs already in the collection.
+- **Unfinished puzzles wait:** a puzzle with an unsolved word (a `_`, or no clue) isn't imported until it is finished, and the command lists it as "waiting". `--include-unfinished` imports its solved words now.
+- **Your edits are safe:** an imported puzzle is never read again, so nothing overwrites what you changed in the editor. A fix in a puzzle file after it was imported doesn't reach the collection; fix it in the editor instead (or delete the puzzle's line from `data/imported-puzzles` and run the import again, which adds its pairs that aren't in the collection).
 
-**Rebuild when** you save newly solved puzzles. The rebuild replaces only the `puzzle` rows; rows from other sources (`wikipedia`, `edited`, `manual`) are kept as they are, and puzzle pairs you edited or deleted in the editor stay out. The helper notices the rebuilt file on the next 🎲, so there's no need to restart it.
+Run it when you save newly solved puzzles. The helper notices the changed file on the next 🎲, so there's no need to restart it.
 
 ### The editor (📚)
 
@@ -57,16 +60,7 @@ Open it with **📚** next to 🎲 in the app, or at http://127.0.0.1:8765/colle
 - **✏️ Edit** the answer or the clue (Enter saves, Esc cancels). **🗑 Delete** (a second click confirms). **➕ Add** a new pair at the top.
 - **🚫** stops using an answer in new puzzles (all its clues). It adds the answer to `tools/unwanted-words`, like 👎. **✅** brings it back. Answers in `blocked-words` show as "חסום" and can only be changed in the file.
 
-Every change is written to the files at once, and the next 🎲 uses it, without a restart. Changes are kept through rebuilds and Wikipedia runs:
-
-| Change | Recorded |
-|---|---|
-| Edit a puzzle row | the row becomes `edited`; the old pair goes to `data/collection-removed.tsv`, so the rebuild doesn't bring it back |
-| Delete a puzzle row | the pair goes to `data/collection-removed.tsv` |
-| Delete a Wikipedia row (or change its answer) | the word goes to `data/wikipedia-skipped.tsv`, so it is never picked again |
-| Add a pair | a `manual` row |
-
-To restore a deleted puzzle pair, delete its line from `data/collection-removed.tsv` and run `tools/build.sh`.
+Every change is written to the collection at once and is final: the next 🎲 uses it without a restart, and imports never undo it. Deleting a Wikipedia row (or changing its answer) also records the word in `data/wikipedia-skipped.tsv`, so a later Wikipedia run doesn't pick it again. Pairs you add are marked `manual`.
 
 ### Adding from Wikipedia
 
@@ -107,7 +101,7 @@ The collection file itself keeps every answer; the helper drops the listed words
 | Way | Takes effect |
 |---|---|
 | **👎** in a generated puzzle: the answer under the cursor → confirm | immediately: added to `unwanted-words` with a note (date, puzzle seed) and dropped from the helper's memory |
-| Edit either list by hand | on the next helper restart, or the next collection rebuild |
+| Edit either list by hand | on the next helper restart, or the next change to the collection |
 
 To bring a word back, delete its line from the list, then restart the helper.
 
@@ -142,11 +136,11 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 
 | Task | Steps |
 |---|---|
-| **First setup** (or a new computer) | `tools/build.sh` → `./startHint.sh` |
+| **First setup** (or a new computer) | copy `data/` from the old computer (the collection, with your edits, lives only there), or start fresh with `tools/build.sh` → `./startHint.sh` |
 | **Generate a puzzle** | `./startHint.sh` → open http://127.0.0.1:8765 → 🎲 צור תשבץ (a few seconds) → 💾 שמור to keep it, including its solution |
 | **Check / reveal** | ✔ בדוק marks wrong cells in red · 🔤 גלה אות · 📖 גלה מילה (undoable) |
 | **Drop a bad answer** | cursor on it → 👎 → confirm |
-| **Add newly solved puzzles** | save them in ~/Insync/Crosswords → `tools/build.sh` (no restart needed) |
+| **Add newly solved puzzles** | save them in ~/Insync/Crosswords → `tools/build.sh` (imports only the new ones; no restart needed) |
 | **View, edit, add or delete pairs** | 📚 in the app (or http://127.0.0.1:8765/collection.html) |
 | **Add more Wikipedia entries** | `python3 tools/add-wikipedia.py [--count N] [--category …]` (no restart needed) |
 | **Try generation without the app** | `python3 -m generator.pattern [seed]` prints a pattern · `python3 -m generator.fill [seed]` prints a filled grid · `python3 -m generator.clues [seed]` prints answers and clues and saves `data/samples/seed-<n>.json`, loadable with 📂 טען → ממיקום אחר |
@@ -160,7 +154,9 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | Setting | Default | Effect |
 |---|---|---|
 | `--puzzles` | `~/Insync/Crosswords` | Folder of solved puzzles |
-| `--out` | `data/collection.tsv` | Output file |
+| `--out` | `data/collection.tsv` | The collection |
+| `--imported` | `data/imported-puzzles` | The list of imported puzzles |
+| `--include-unfinished` | off | Also import puzzles with unsolved words (their solved words) |
 | `ANSWER_RE` | 2–14 Hebrew letters | Answers kept |
 
 ### Wikipedia (`tools/add-wikipedia.py`, `generator/wikipedia.py`)
@@ -210,7 +206,7 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 
 | File | Role | In git |
 |---|---|---|
-| `tools/build-collection.py`, `tools/build.sh` | build the collection | yes |
+| `tools/build-collection.py`, `tools/build.sh` | import new solved puzzles | yes |
 | `tools/blocked-words`, `tools/unwanted-words` | words left out | yes |
 | `generator/collection.py` | reads solved puzzles; reads and writes the collection | yes |
 | `tools/add-wikipedia.py`, `generator/wikipedia.py` | add Wikipedia entries with Claude-shortened clues | yes |
@@ -223,7 +219,7 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | `hint-server.py` | helper: `/hint`, `/generate`, `/unwanted`, `/collection`, and serves the app | yes |
 | `tests/` | unit and endpoint tests | yes |
 | `data/collection.tsv` | the collection | **no** |
-| `data/collection-removed.tsv` | puzzle pairs edited or deleted in the editor, left out by rebuilds | **no** |
+| `data/imported-puzzles` | puzzles already imported, skipped by later imports | **no** |
 | `data/wikipedia-skipped.tsv` | Wikipedia entries rejected, never picked again | **no** |
 | `data/he_freq_50k.txt` | subtitle frequency list, used to rank Wikipedia entries | **no** |
 | `data/samples/` | puzzles from `python3 -m generator.clues` | **no** |

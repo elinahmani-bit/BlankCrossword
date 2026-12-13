@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Build the word-and-clue collection (data/collection.tsv) from solved puzzles.
+"""Import newly solved puzzles into the collection (data/collection.tsv).
 
-    python3 tools/build-collection.py [--puzzles FOLDER]
+    python3 tools/build-collection.py [--puzzles FOLDER] [--include-unfinished]
 
-Reads every newspaper puzzle in the folder (default ~/Insync/Crosswords) and
-keeps each fully solved answer with its clue. Puzzles made by 🎲 (they carry a
-solution) are skipped: their clues are AI-written. Rows that are the same
-answer and clue (a clue repeated in another week) are kept once, with the
-first puzzle as its source. Rows from other sources (Wikipedia, and rows
-added or edited in the editor) are kept as they are, and puzzle pairs edited
-or deleted in the editor stay out. See generator/collection.py.
+The collection is the master copy: each puzzle is imported once, and its name
+is recorded in data/imported-puzzles, so later runs skip it and edits made in
+the editor (📚) are never overwritten. Reads the newspaper puzzles in the
+folder (default ~/Insync/Crosswords); generated puzzles (🎲) are skipped. A
+puzzle with unsolved words waits until it is finished, unless
+--include-unfinished (then only its solved words are imported). A pair that is
+already in the collection isn't added twice.
+
+To import a puzzle again (e.g. after fixing it), delete its line from
+data/imported-puzzles. See generator/collection.py.
 """
 
 import argparse
@@ -26,31 +29,25 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--puzzles', default=collection.PUZZLES)
     parser.add_argument('--out', default=collection.PATH)
-    parser.add_argument('--removed', default=collection.REMOVED,
-                        help='puzzle pairs edited or deleted in the editor, left out')
+    parser.add_argument('--imported', default=collection.IMPORTED, help='the list of imported puzzles')
+    parser.add_argument('--include-unfinished', action='store_true',
+                        help='also import puzzles with unsolved words (their solved words only)')
     args = parser.parse_args()
 
-    pairs = collection.solved_pairs(args.puzzles)
-    removed = collection.read_removed(args.removed)
-    rows, seen = [], set()
-    for answer, clue, where in pairs:
-        if (answer, clue) not in seen and (answer, clue) not in removed:
-            seen.add((answer, clue))
-            rows.append({'answer': answer, 'clue': clue, 'source': 'puzzle', 'where': where})
-    # Rows from other sources (wikipedia, ...) are not rebuilt from puzzles: keep them
-    kept = [r for r in collection.read(args.out) if r['source'] != 'puzzle']
-    rows += [r for r in kept if (r['answer'], r['clue']) not in seen]
-    collection.write(collection.sorted_rows(rows), args.out)
+    imported, waiting = collection.import_puzzles(args.puzzles, args.out, args.imported, args.include_unfinished)
+    if imported:
+        for name, added in imported:
+            print(f'imported {name}: {added} new pairs')
+    else:
+        print('no new puzzles to import')
+    for name, unsolved in waiting:
+        print(f'waiting: {name} has {unsolved} unsolved words (finish it, or use --include-unfinished)')
 
+    rows = collection.read(args.out)
     answers = collections.Counter(r['answer'] for r in rows)
-    by_len = collections.Counter(len(a) for a in answers)
-    if kept:
-        print(f'kept {len(kept)} rows from other sources: '
-              + ', '.join(f'{s} {n}' for s, n in collections.Counter(r['source'] for r in kept).items()))
-    print(f'{len(pairs)} solved words → {len(rows)} answer/clue pairs, {len(answers)} distinct answers '
-          f'({sum(1 for n in answers.values() if n > 1)} with more than one clue)')
-    print('answers by length: ' + ' · '.join(f'{n}: {by_len[n]}' for n in sorted(by_len)))
-    print(f'written to {args.out}')
+    sources = collections.Counter(r['source'] for r in rows)
+    print(f'collection: {len(answers)} answers, {len(rows)} pairs ('
+          + ', '.join(f'{s} {n}' for s, n in sources.most_common()) + ')')
 
 
 if __name__ == '__main__':

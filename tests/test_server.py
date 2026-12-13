@@ -158,10 +158,10 @@ class TestServer(unittest.TestCase):
         import tempfile
         from generator import wikipedia
         C, B = server.gen_collection, server.blocklists
-        saved = (C.PATH, C.REMOVED, wikipedia.SKIPPED, B.UNWANTED)
+        saved = (C.PATH, wikipedia.SKIPPED, B.UNWANTED)
         with tempfile.TemporaryDirectory() as tmp:
-            C.PATH, C.REMOVED, wikipedia.SKIPPED, B.UNWANTED = (
-                os.path.join(tmp, n) for n in ('c.tsv', 'removed.tsv', 'skipped.tsv', 'unwanted-words'))
+            C.PATH, wikipedia.SKIPPED, B.UNWANTED = (
+                os.path.join(tmp, n) for n in ('c.tsv', 'skipped.tsv', 'unwanted-words'))
             try:
                 C.write([{'answer': 'חבל', 'clue': 'אזור', 'source': 'puzzle', 'where': 'x'}], C.PATH)
                 status, data = self.post('/collection', {'action': 'list'})
@@ -176,8 +176,7 @@ class TestServer(unittest.TestCase):
 
                 status, data = self.post('/collection', {'action': 'edit', 'answer': 'חבל', 'clue': 'אזור',
                                                          'new_answer': 'חבל', 'new_clue': 'מחוז'})
-                self.assertEqual((status, data['row']['source']), (200, 'edited'))
-                self.assertEqual(C.read_removed(), {('חבל', 'אזור')})
+                self.assertEqual((status, data['row']['clue'], data['row']['source']), (200, 'מחוז', 'puzzle'))
 
                 status, data = self.post('/collection', {'action': 'delete', 'answer': 'שלומ', 'clue': 'היפך מלחמה'})
                 self.assertEqual((status, data), (200, {'left': 0}))
@@ -197,7 +196,7 @@ class TestServer(unittest.TestCase):
                 self.assertEqual(self.post('/collection', {'action': 'list'}, origin=None)[0], 403)
                 self.assertEqual(self.post('/collection', {'action': 'list'}, origin='null')[0], 403)
             finally:
-                C.PATH, C.REMOVED, wikipedia.SKIPPED, B.UNWANTED = saved
+                C.PATH, wikipedia.SKIPPED, B.UNWANTED = saved
                 server._words = None
 
     def test_editor_page_served(self):

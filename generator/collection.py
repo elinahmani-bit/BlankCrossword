@@ -7,19 +7,18 @@ File: data/collection.tsv (git-ignored: newspaper clues aren't ours to publish)
     answer<TAB>clue<TAB>source<TAB>where
   - answer: as in the grid: Hebrew letters only, no spaces, no final letter forms
   - clue:   the clue, as printed
-  - source: 'puzzle'    a solved newspaper puzzle (rebuilt by tools/build-collection.py)
-            'edited'    a puzzle row changed in the editor (kept by rebuilds)
+  - source: 'puzzle'    imported from a solved newspaper puzzle (tools/build-collection.py)
             'wikipedia' added by tools/add-wikipedia.py
             'manual'    added in the editor
   - where:  the puzzle file and line ("2025-10-31 א"), the Wikipedia article
             title, or the date it was added in the editor
 One row per (answer, clue) pair; an answer may have several clues.
 
-Edits (the editor, collection.html, through the helper) must survive a
-rebuild, which recreates the 'puzzle' rows from the puzzles. So a puzzle pair
-that is edited or deleted is recorded in data/collection-removed.tsv, and the
-rebuild leaves it out; a deleted Wikipedia row is recorded in
-data/wikipedia-skipped.tsv, so it is never picked again.
+The collection is the master copy. Each solved puzzle is imported once, and
+its name recorded in data/imported-puzzles, so later imports skip it: edits
+made in the editor (collection.html, through the helper) are never
+overwritten. A deleted Wikipedia row is recorded in data/wikipedia-skipped.tsv,
+so it is never picked again.
 """
 
 import csv
@@ -33,7 +32,7 @@ import threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PATH = os.path.join(ROOT, 'data', 'collection.tsv')
-REMOVED = os.path.join(ROOT, 'data', 'collection-removed.tsv')
+IMPORTED = os.path.join(ROOT, 'data', 'imported-puzzles')
 PUZZLES = os.path.expanduser('~/Insync/Crosswords')
 FIELDS = ['answer', 'clue', 'source', 'where']
 FINALS = str.maketrans('םןץףך', 'מנצפכ')
@@ -45,19 +44,22 @@ def is_generated(data):
     return 'generated' in data or 'solution' in data
 
 
-def solved_pairs(folder=PUZZLES):
-    """(answer, clue, where) for every fully solved word of the newspaper puzzles in the folder.
-    Skips generated puzzles, unfinished answers and words without a clue."""
-    pairs = []
+def puzzle_files(folder=PUZZLES):
+    """The newspaper puzzles in the folder, oldest name first:
+    [{'name', 'pairs': [(answer, clue, where)], 'unsolved': count}].
+    'unsolved' counts words without a full answer or a clue; their pairs are
+    left out. Generated puzzles and files that aren't puzzles are skipped."""
+    puzzles = []
     for path in sorted(glob.glob(os.path.join(folder, '*.json'))):
         try:
             with open(path, encoding='utf-8') as f:
                 data = json.load(f)
         except (OSError, ValueError):
             continue
-        if is_generated(data):
+        if not isinstance(data, dict) or is_generated(data) or not data.get('horizontal'):
             continue
         name = os.path.splitext(os.path.basename(path))[0]
+        pairs, unsolved = [], 0
         for kind in ('horizontal', 'vertical'):
             for entry in data.get(kind, []):
                 for word in entry.get('words', []):
@@ -65,7 +67,66 @@ def solved_pairs(folder=PUZZLES):
                     clue = ' '.join(str(word.get('clue', '')).split())
                     if ANSWER_RE.match(answer) and clue:
                         pairs.append((answer, clue, f"{name} {entry.get('label', '')}".strip()))
-    return pairs
+                    else:
+                        unsolved += 1
+        puzzles.append({'name': name, 'pairs': pairs, 'unsolved': unsolved})
+    return puzzles
+
+
+def solved_pairs(folder=PUZZLES):
+    """(answer, clue, where) for every fully solved word of the newspaper puzzles in the folder."""
+    return [pair for puzzle in puzzle_files(folder) for pair in puzzle['pairs']]
+
+
+def read_imported(path=None):
+    """Names of the puzzles already imported."""
+    path = path or IMPORTED
+    if not os.path.exists(path):
+        return set()
+    with open(path, encoding='utf-8') as f:
+        return {line.split('\t', 1)[0].strip() for line in f if line.strip() and not line.startswith('#')}
+
+
+def record_imported(names_and_counts, path=None):
+    """names_and_counts: (puzzle name, pairs added)."""
+    path = path or IMPORTED
+    new = not os.path.exists(path)
+    today = datetime.date.today().isoformat()
+    with open(path, 'a', encoding='utf-8') as f:
+        if new:
+            f.write('# Puzzles imported into the collection (name<TAB>date<TAB>pairs added).\n'
+                    '# tools/build-collection.py skips them; delete a line to import that puzzle again.\n')
+        for name, count in names_and_counts:
+            f.write(f'{name}\t{today}\t{count}\n')
+
+
+def import_puzzles(folder=PUZZLES, path=None, imported_path=None, include_unfinished=False):
+    """Add the pairs of puzzles not imported before. A puzzle with unsolved
+    words waits until it is finished (unless include_unfinished).
+    Returns (imported: [(name, added)], waiting: [(name, unsolved)])."""
+    path = path or PATH
+    done = read_imported(imported_path)
+    with _lock:
+        rows = read(path)
+        have = {(r['answer'], r['clue']) for r in rows}
+        imported, waiting = [], []
+        for puzzle in puzzle_files(folder):
+            if puzzle['name'] in done:
+                continue
+            if puzzle['unsolved'] and not include_unfinished:
+                waiting.append((puzzle['name'], puzzle['unsolved']))
+                continue
+            added = 0
+            for answer, clue, where in puzzle['pairs']:
+                if (answer, clue) not in have:
+                    have.add((answer, clue))
+                    rows.append({'answer': answer, 'clue': clue, 'source': 'puzzle', 'where': where})
+                    added += 1
+            imported.append((puzzle['name'], added))
+        if imported:
+            write(sorted_rows(rows), path)
+            record_imported(imported, imported_path)
+    return imported, waiting
 
 
 def read(path=PATH):
@@ -125,26 +186,6 @@ def clean_answer(answer):
     return answer
 
 
-def read_removed(path=None):
-    """{(answer, clue)} of puzzle pairs edited or deleted in the editor."""
-    path = path or REMOVED
-    if not os.path.exists(path):
-        return set()
-    with open(path, encoding='utf-8') as f:
-        return {tuple(line.rstrip('\n').split('\t')[:2]) for line in f
-                if line.strip() and not line.startswith('#') and line.count('\t') >= 1}
-
-
-def _record_removed(answer, clue, path=None):
-    path = path or REMOVED
-    new = not os.path.exists(path)
-    with open(path, 'a', encoding='utf-8') as f:
-        if new:
-            f.write('# Puzzle pairs edited or deleted in the editor; tools/build-collection.py leaves them out.\n'
-                    '# answer<TAB>clue<TAB>date\n')
-        f.write(f'{answer}\t{clue}\t{datetime.date.today().isoformat()}\n')
-
-
 def _find(rows, answer, clue):
     for i, row in enumerate(rows):
         if row['answer'] == answer and row['clue'] == clue:
@@ -152,11 +193,10 @@ def _find(rows, answer, clue):
     raise EditError('הרשומה לא נמצאה (אולי השתנתה בינתיים; רעננו את הדף)')
 
 
-def _forget(row, removed_path, skipped_path):
-    """Remember that a row was taken out, so no rebuild or Wikipedia run brings it back."""
-    if row['source'] == 'puzzle':
-        _record_removed(row['answer'], row['clue'], removed_path)
-    elif row['source'] == 'wikipedia':
+def _forget(row, skipped_path):
+    """Remember that a Wikipedia word was taken out, so no later run picks it again.
+    (Puzzle rows need nothing: a puzzle is imported only once.)"""
+    if row['source'] == 'wikipedia':
         from . import wikipedia
         wikipedia.append_skipped([(row['answer'], 'deleted in the editor', row['where'])],
                                  skipped_path or wikipedia.SKIPPED)
@@ -176,9 +216,8 @@ def add(answer, clue, path=None):
     return row
 
 
-def edit(answer, clue, new_answer, new_clue, path=None, removed_path=None, skipped_path=None):
-    """Change a pair. A puzzle row becomes 'edited' and its old pair is recorded
-    in collection-removed.tsv. Returns the changed row."""
+def edit(answer, clue, new_answer, new_clue, path=None, skipped_path=None):
+    """Change a pair. Returns the changed row."""
     new_answer, new_clue = clean_answer(new_answer), clean_clue(new_clue)
     path = path or PATH
     with _lock:
@@ -189,23 +228,20 @@ def edit(answer, clue, new_answer, new_clue, path=None, removed_path=None, skipp
             return row
         if any(r['answer'] == new_answer and r['clue'] == new_clue for r in rows):
             raise EditError('הצמד הזה כבר קיים באוסף')
-        if row['source'] == 'puzzle':
-            _record_removed(answer, clue, removed_path)
-            row['source'] = 'edited'
-        elif row['source'] == 'wikipedia' and new_answer != answer:
-            _forget(row, removed_path, skipped_path)     # the old word must not be picked again
+        if new_answer != answer:
+            _forget(row, skipped_path)     # a Wikipedia word must not be picked again
         row['answer'], row['clue'] = new_answer, new_clue
         rows[i] = row
         write(sorted_rows(rows), path)
     return row
 
 
-def delete(answer, clue, path=None, removed_path=None, skipped_path=None):
+def delete(answer, clue, path=None, skipped_path=None):
     """Delete a pair. Returns the number of pairs left for the answer."""
     path = path or PATH
     with _lock:
         rows = read(path)
         row = rows.pop(_find(rows, answer, clue))
-        _forget(row, removed_path, skipped_path)
+        _forget(row, skipped_path)
         write(rows, path)
     return sum(1 for r in rows if r['answer'] == answer)

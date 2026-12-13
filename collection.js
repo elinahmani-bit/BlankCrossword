@@ -9,7 +9,7 @@ const API = location.protocol === 'http:' && location.port && location.port !== 
 const PAGE = 300;
 const FINALS = { 'ם': 'מ', 'ן': 'נ', 'ץ': 'צ', 'ף': 'פ', 'ך': 'כ' };
 const FINAL_OF = { 'מ': 'ם', 'נ': 'ן', 'צ': 'ץ', 'פ': 'ף', 'כ': 'ך' };
-const SOURCE_NAMES = { puzzle: 'תשבץ', wikipedia: 'ויקיפדיה', edited: 'נערך', manual: 'ידני' };
+const SOURCE_NAMES = { puzzle: 'תשבץ', wikipedia: 'ויקיפדיה', manual: 'ידני' };
 
 const $ = (id) => document.getElementById(id);
 let rows = [];

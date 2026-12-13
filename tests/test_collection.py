@@ -29,61 +29,69 @@ class TestCollection(unittest.TestCase):
         with open(os.path.join(self.folder, name), 'w', encoding='utf-8') as f:
             json.dump(data, f, ensure_ascii=False)
 
-    def test_solved_pairs(self):
+    def test_puzzle_files(self):
         self.save('2025-01-03.json', puzzle([
             {'clue': 'מקום ייצור יין', 'answer': 'יקב'},
             {'clue': 'ים  בצפון', 'answer': 'ים'},          # final letter, extra space in the clue
             {'clue': 'לא פתור', 'answer': 'ש_ת'},           # unfinished
             {'clue': '', 'answer': 'גן'},                    # no clue
-            {'clue': 'בלי תשובה', 'answer': ''},
         ]))
         self.save('generated-2026-01-01-5.json', puzzle([{'clue': 'הגדרת AI', 'answer': 'אור'}], solution=['.'] * 12))
         self.save('notes.json', {'not': 'a puzzle'})
         with open(os.path.join(self.folder, 'broken.json'), 'w') as f:
             f.write('{bad')
-        self.assertEqual(C.solved_pairs(self.folder), [
+        self.assertEqual(C.puzzle_files(self.folder), [{'name': '2025-01-03', 'unsolved': 2, 'pairs': [
             ('יקב', 'מקום ייצור יין', '2025-01-03 א'),
             ('ימ', 'ים בצפון', '2025-01-03 א'),
-        ])
+        ]}])
 
-    def test_build_and_read(self):
+    def run_import(self, *extra):
+        out = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'build-collection.py'),
+                              '--puzzles', self.folder, '--out', self.out, '--imported', self.imported, *extra],
+                             check=True, capture_output=True, text=True).stdout
+        return out, [(r['answer'], r['clue'], r['source'], r['where']) for r in C.read(self.out)]
+
+    def test_import_once(self):
+        self.out, self.imported = os.path.join(self.folder, 'c.tsv'), os.path.join(self.folder, 'imported')
         word = {'clue': 'מקום ייצור יין', 'answer': 'יקב'}
         self.save('2025-01-03.json', puzzle([word, {'clue': 'אזור', 'answer': 'חבל'}]))
-        self.save('2025-01-10.json', puzzle([word, {'clue': 'מיתר', 'answer': 'חבל'}]))   # repeated pair
-        out = os.path.join(self.folder, 'collection.tsv')
-        subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'build-collection.py'),
-                        '--puzzles', self.folder, '--out', out], check=True, capture_output=True)
-        rows = C.read(out)
-        self.assertEqual([(r['answer'], r['clue'], r['where']) for r in rows], [
-            ('חבל', 'אזור', '2025-01-03 א'),
-            ('חבל', 'מיתר', '2025-01-10 א'),
-            ('יקב', 'מקום ייצור יין', '2025-01-03 א'),       # kept once, with the first puzzle
+        self.save('2025-01-10.json', puzzle([word, {'clue': 'מיתר', 'answer': 'חבל'}]))   # a repeated pair
+        self.save('2025-01-17.json', puzzle([{'clue': 'כלי', 'answer': 'סיר'}, {'clue': 'עוד לא', 'answer': 'ש_'}]))
+        out, rows = self.run_import()
+        self.assertEqual(rows, [
+            ('חבל', 'אזור', 'puzzle', '2025-01-03 א'),
+            ('חבל', 'מיתר', 'puzzle', '2025-01-10 א'),
+            ('יקב', 'מקום ייצור יין', 'puzzle', '2025-01-03 א'),     # once, from the first puzzle
         ])
-        self.assertTrue(all(r['source'] == 'puzzle' for r in rows))
+        self.assertIn('imported 2025-01-10: 1 new pairs', out)
+        self.assertIn('waiting: 2025-01-17 has 1 unsolved words', out)
+        self.assertEqual(C.read_imported(self.imported), {'2025-01-03', '2025-01-10'})
 
-    def test_rebuild_keeps_other_sources(self):
-        self.save('2025-01-03.json', puzzle([{'clue': 'אזור', 'answer': 'חבל'}]))
-        out = os.path.join(self.folder, 'collection.tsv')
-        C.write([{'answer': 'שקט', 'clue': 'דממה', 'source': 'wikipedia', 'where': 'שקט'},
-                 {'answer': 'ישנ', 'clue': 'מחוק', 'source': 'puzzle', 'where': 'old'}], out)
-        subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'build-collection.py'),
-                        '--puzzles', self.folder, '--out', out], check=True, capture_output=True)
-        self.assertEqual([(r['answer'], r['source']) for r in C.read(out)],
-                         [('חבל', 'puzzle'), ('שקט', 'wikipedia')])     # old puzzle rows are rebuilt
+        # Edits and deletions in the collection are not undone by later imports
+        C.edit('חבל', 'אזור', 'חבל', 'מחוז', path=self.out)
+        C.delete('יקב', 'מקום ייצור יין', path=self.out)
+        self.save('2025-01-24.json', puzzle([{'clue': 'צבע', 'answer': 'אדום'}]))
+        out, rows = self.run_import()
+        self.assertEqual([r[:2] for r in rows], [('חבל', 'מחוז'), ('חבל', 'מיתר'), ('אדומ', 'צבע')])
+        self.assertEqual(self.run_import()[0].splitlines()[0], 'no new puzzles to import')
 
+        # The unfinished one, on request: its solved words only
+        out, rows = self.run_import('--include-unfinished')
+        self.assertIn(('סיר', 'כלי', 'puzzle', '2025-01-17 א'), rows)
+        self.assertIn('2025-01-17', C.read_imported(self.imported))
 
 
 class TestEditing(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         d = self.dir.name
-        self.path, self.removed, self.skipped = (os.path.join(d, n) for n in ('c.tsv', 'removed.tsv', 'skipped.tsv'))
+        self.path, self.skipped = os.path.join(d, 'c.tsv'), os.path.join(d, 'skipped.tsv')
         C.write([
             {'answer': 'חבל', 'clue': 'אזור', 'source': 'puzzle', 'where': '2025-01-03 א'},
             {'answer': 'חבל', 'clue': 'מיתר', 'source': 'puzzle', 'where': '2025-01-10 ב'},
             {'answer': 'שקט', 'clue': 'דממה', 'source': 'wikipedia', 'where': 'שקט'},
         ], self.path)
-        self.kw = {'path': self.path, 'removed_path': self.removed, 'skipped_path': self.skipped}
+        self.kw = {'path': self.path, 'skipped_path': self.skipped}
 
     def tearDown(self):
         self.dir.cleanup()
@@ -100,14 +108,14 @@ class TestEditing(unittest.TestCase):
             with self.assertRaises(C.EditError, msg=(answer, clue)):
                 C.add(answer, clue, self.path)
 
-    def test_edit_puzzle_row(self):
+    def test_edit(self):
         row = C.edit('חבל', 'אזור', 'חבל', 'מחוז', **self.kw)
-        self.assertEqual((row['clue'], row['source'], row['where']), ('מחוז', 'edited', '2025-01-03 א'))
-        self.assertEqual(C.read_removed(self.removed), {('חבל', 'אזור')})
+        self.assertEqual((row['clue'], row['source'], row['where']), ('מחוז', 'puzzle', '2025-01-03 א'))
         with self.assertRaises(C.EditError):
             C.edit('חבל', 'מחוז', 'חבל', 'מיתר', **self.kw)       # that pair exists
         with self.assertRaises(C.EditError):
             C.edit('חבל', 'אין כזה', 'חבל', 'x', **self.kw)
+        self.assertFalse(os.path.exists(self.skipped))
 
     def test_edit_wikipedia_answer_is_remembered(self):
         C.edit('שקט', 'דממה', 'דממה', 'שקט מוחלט', **self.kw)
@@ -119,24 +127,8 @@ class TestEditing(unittest.TestCase):
         self.assertEqual(C.delete('חבל', 'אזור', **self.kw), 1)
         self.assertEqual(C.delete('שקט', 'דממה', **self.kw), 0)
         self.assertEqual(self.pairs(), [('חבל', 'מיתר', 'puzzle')])
-        self.assertEqual(C.read_removed(self.removed), {('חבל', 'אזור')})
         from generator import wikipedia
         self.assertEqual(wikipedia.read_skipped(self.skipped), {'שקט'})
-
-    def test_rebuild_respects_edits(self):
-        folder = os.path.join(self.dir.name, 'puzzles')
-        os.mkdir(folder)
-        with open(os.path.join(folder, '2025-01-03.json'), 'w', encoding='utf-8') as f:
-            json.dump(puzzle([{'clue': 'אזור', 'answer': 'חבל'}, {'clue': 'מיתר', 'answer': 'חבל'},
-                              {'clue': 'כלי', 'answer': 'סיר'}]), f, ensure_ascii=False)
-        C.edit('חבל', 'אזור', 'חבל', 'מחוז', **self.kw)
-        C.delete('חבל', 'מיתר', **self.kw)
-        C.add('גן', 'מקום ירוק', self.path)
-        subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'build-collection.py'), '--puzzles', folder,
-                        '--out', self.path, '--removed', self.removed], check=True, capture_output=True)
-        self.assertEqual(sorted(self.pairs()), sorted([
-            ('גנ', 'מקום ירוק', 'manual'), ('חבל', 'מחוז', 'edited'),
-            ('סיר', 'כלי', 'puzzle'), ('שקט', 'דממה', 'wikipedia')]))
 
 if __name__ == '__main__':
     unittest.main()

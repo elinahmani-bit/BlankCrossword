@@ -160,7 +160,7 @@ Security: the helper listens on 127.0.0.1 only, accepts requests only from the a
 The helper can also build a whole new puzzle (how it works, procedures and settings: [GENERATOR-GUIDE.md](GENERATOR-GUIDE.md); design and results: [GENERATOR-PLAN.md](GENERATOR-PLAN.md)):
 
 - **🎲 צור תשבץ** (next to 🔍 חלץ טקסט) asks the helper (`POST /generate`). It usually takes a few seconds (rarely up to ~15), shown as a seconds counter on the button and in the status line.
-  - The helper chooses a black-cell pattern shaped like the newspaper's and fills it with answers from the **collection** (`data/collection.tsv`, built by `python3 tools/build-collection.py` from your solved puzzles).
+  - The helper chooses a black-cell pattern shaped like the newspaper's and fills it with answers from the **collection** (`data/collection.tsv`: your solved puzzles, imported once each by `python3 tools/build-collection.py`, plus Wikipedia entries and your own edits).
   - Each answer gets one of its real clues from the collection. There is no AI and no cost.
 - **What arrives:** the clues as definitions text, in the newspaper's layout, plus the solution. The grid starts empty, like a newspaper puzzle, and everything else (hints, 🔍, undo, save) works as usual.
 - **Asking first:** if a puzzle or definitions are on the screen, a dialog asks before replacing them.
