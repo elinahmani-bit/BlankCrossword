@@ -108,7 +108,7 @@ function handleKeyDown(e) {
       cell.textContent = '';
       cell.classList.add('black');
     });
-    advanceCursor();
+    advanceCursor({ switchMode: true }); // after a black cell, the next one may only run one way
     return;
   }
 
@@ -224,11 +224,15 @@ function forcedMode(r, c) {
 }
 
 // ===== Cursor Movement =====
-function advanceCursor() {
+// The next cell in the current mode. After a letter the mode stays (typing
+// along a word); with switchMode (after a black cell) a cell that can only run
+// one way switches the mode to it, as a click or an arrow key does (goToCell).
+function advanceCursor({ switchMode = false } = {}) {
+  const move = switchMode ? goToCell : focusCell;
   if (mode === 'row') {
-    if (currentCol < COLS - 1) focusCell(currentRow, currentCol + 1);
+    if (currentCol < COLS - 1) move(currentRow, currentCol + 1);
   } else {
-    if (currentRow < ROWS - 1) focusCell(currentRow + 1, currentCol);
+    if (currentRow < ROWS - 1) move(currentRow + 1, currentCol);
   }
 }
 
