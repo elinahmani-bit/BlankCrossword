@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>תשבץ ריק - דף עבודה</title>
-  <link rel="stylesheet" href="style.css?v=7b52b89c">
+  <link rel="stylesheet" href="style.css?v=2f953d2f">
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 </head>
 <body>
@@ -77,7 +77,7 @@
       <div class="dialog-folder" id="save-folder"></div>
       <label for="save-name">שם הקובץ</label>
       <input type="text" id="save-name" autocomplete="off" required>
-      <div class="dialog-warning" id="save-warning" hidden></div>
+      <div class="dialog-warning" id="save-warning" aria-live="polite"></div>
       <div class="dialog-buttons">
         <button type="submit" id="save-confirm" class="file-btn save-btn">שמור</button>
         <button type="button" id="save-cancel" class="file-btn load-btn">ביטול</button>
@@ -121,6 +121,6 @@
   </dialog>
 
   <script src="definitions.js?v=a7acbd7c"></script>
-  <script src="app.js?v=4ade5f00"></script>
+  <script src="app.js?v=2506dac8"></script>
 </body>
 </html>

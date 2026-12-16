@@ -628,11 +628,17 @@ function normalizeName(raw) {
 }
 
 // ----- Save dialog -----
+// The warning keeps its place in the dialog even when empty (only its visibility changes), so the buttons below don't move
+function showSaveWarning(text) {
+  const warning = document.getElementById('save-warning');
+  warning.textContent = text;
+  warning.classList.toggle('shown', !!text);
+}
+
 function setupSaveDialog() {
   const dialog = document.getElementById('save-dialog');
   const form = document.getElementById('save-form');
   const input = document.getElementById('save-name');
-  const warning = document.getElementById('save-warning');
   const confirmBtn = document.getElementById('save-confirm');
 
   document.getElementById('save-cancel').addEventListener('click', () => dialog.close());
@@ -640,7 +646,7 @@ function setupSaveDialog() {
 
   // Editing the name cancels a pending overwrite confirmation
   input.addEventListener('input', () => {
-    warning.hidden = true;
+    showSaveWarning('');
     confirmBtn.textContent = 'שמור';
     delete form.dataset.confirmed;
   });
@@ -654,8 +660,7 @@ function setupSaveDialog() {
       if (FS_SUPPORTED) {
         const folder = await getFolder();
         if (form.dataset.confirmed !== name && await fileExists(folder, name)) {
-          warning.textContent = `הקובץ "${name}" כבר קיים. ללחוץ שוב כדי להחליף אותו.`;
-          warning.hidden = false;
+          showSaveWarning(`הקובץ "${name}" כבר קיים.\nללחוץ שוב כדי להחליף אותו.`);
           confirmBtn.textContent = 'החלף';
           form.dataset.confirmed = name;
           return;
@@ -684,7 +689,7 @@ function openSaveDialog() {
   document.getElementById('save-folder').textContent = FS_SUPPORTED
     ? (dirHandle ? `תיקייה: ${dirHandle.name}` : 'תתבקשו לבחור תיקייה')
     : 'הקובץ יורד לתיקיית ההורדות';
-  document.getElementById('save-warning').hidden = true;
+  showSaveWarning('');
   document.getElementById('save-confirm').textContent = 'שמור';
   delete form.dataset.confirmed;
 

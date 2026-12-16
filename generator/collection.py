@@ -40,7 +40,7 @@ ANSWER_RE = re.compile(r'^[א-ת]{2,14}$')
 
 
 def is_generated(data):
-    """Puzzles made by 🎲 carry their solution; their clues are AI-written."""
+    """Puzzles made by 🎲 carry their solution; their clues already come from the collection."""
     return 'generated' in data or 'solution' in data
 
 
