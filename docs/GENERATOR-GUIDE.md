@@ -137,13 +137,13 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | Task | Steps |
 |---|---|
 | **First setup** (or a new computer) | copy `data/` from the old computer (the collection, with your edits, lives only there), or start fresh with `tools/build.sh` → `./startHint.sh` |
-| **Generate a puzzle** | `./startHint.sh` → open http://127.0.0.1:8765 → 🎲 צור תשבץ (a few seconds) → 💾 שמור to keep it, including its solution |
+| **Generate a puzzle** | `./startHint.sh` → open http://127.0.0.1:8765 → 🎲 צור תשבץ (a few seconds) → Ctrl+S to keep it, including its solution |
 | **Check / reveal** | ✔ בדוק marks wrong cells in red · 🔤 גלה אות · 📖 גלה מילה (undoable) |
 | **Drop a bad answer** | cursor on it → 👎 → confirm |
 | **Add newly solved puzzles** | save them in ~/Insync/Crosswords → `tools/build.sh` (imports only the new ones; no restart needed) |
 | **View, edit, add or delete pairs** | 📚 in the app (or http://127.0.0.1:8765/collection.html) |
 | **Add more Wikipedia entries** | `python3 tools/add-wikipedia.py [--count N] [--category …]` (no restart needed) |
-| **Try generation without the app** | `python3 -m generator.pattern [seed]` prints a pattern · `python3 -m generator.fill [seed]` prints a filled grid · `python3 -m generator.clues [seed]` prints answers and clues and saves `data/samples/seed-<n>.json`, loadable with 📂 טען → ממיקום אחר |
+| **Try generation without the app** | `python3 -m generator.pattern [seed]` prints a pattern · `python3 -m generator.fill [seed]` prints a filled grid · `python3 -m generator.clues [seed]` prints answers and clues and saves `data/samples/seed-<n>.json`, loadable with Ctrl+O → ממיקום אחר |
 | **Run the tests** | `python3 -m unittest discover -s tests` (about a minute; hint tests use a fake Claude) |
 | **Keep your word choices** | commit `tools/unwanted-words` now and then; it's in git |
 
@@ -176,7 +176,7 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | Setting | Default | Effect |
 |---|---|---|
 | `NEWSPAPER_LIMITS['black']` | 26–34 | Black cells per grid |
-| `NEWSPAPER_LIMITS['words']` | 42–52 | Words per puzzle |
+| `NEWSPAPER_LIMITS['words']` | 42–54 | Words per puzzle |
 | `NEWSPAPER_LIMITS['words_per_line']` | 1–4 | Words in each row and column |
 | `NEWSPAPER_LIMITS['black_per_line']` | 1–5 | Black cells in each row and column |
 | `NEWSPAPER_LIMITS['two_letter']` | 0–10 | 2-letter words |

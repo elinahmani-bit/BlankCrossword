@@ -17,7 +17,7 @@ document.addEventListener('DOMContentLoaded', () => {
   setupDefinitions();
   setupLayout();
   setupHints();
-  setupUndo();
+  setupShortcuts();
   setupGenerate();
   setupSolving();
   focusCell(0, 0);
@@ -109,13 +109,6 @@ function handleKeyDown(e) {
       cell.classList.add('black');
     });
     advanceCursor({ switchMode: true }); // after a black cell, the next one may only run one way
-    return;
-  }
-
-  // "?" → show / hide how the cell is matched to a clue
-  if (e.key === '?') {
-    e.preventDefault();
-    toggleExplain();
     return;
   }
 
@@ -410,34 +403,28 @@ const LAST_NAME_KEY = 'crossword.lastFileName';
 let dirHandle = null;
 
 function setupSaveLoad() {
-  const saveBtn = document.getElementById('save-btn');
-  const loadBtn = document.getElementById('load-btn');
-  const folderBtn = document.getElementById('folder-btn');
   const loadInput = document.getElementById('load-input');
 
-  saveBtn.addEventListener('click', openSaveDialog);
-  loadBtn.addEventListener('click', openLoadDialog);
   loadInput.addEventListener('change', async (e) => {
     const file = e.target.files[0];
     loadInput.value = ''; // reset so the same file can be loaded again
     if (file) await loadFromFile(file);
   });
 
-  if (FS_SUPPORTED) {
-    folderBtn.addEventListener('click', async () => {
-      try {
-        await pickFolder();
-      } catch (err) {
-        if (err.name !== 'AbortError') reportError('שגיאה בבחירת תיקייה', err);
-      }
-    });
-    restoreFolder();
-  } else {
-    folderBtn.hidden = true;
-  }
+  if (FS_SUPPORTED) restoreFolder();
 
   setupSaveDialog();
   setupLoadDialog();
+}
+
+// Ctrl+Shift+O: choose the save folder (browsers with the File System Access API only)
+async function chooseFolder() {
+  if (!FS_SUPPORTED) return;
+  try {
+    await pickFolder();
+  } catch (err) {
+    if (err.name !== 'AbortError') reportError('שגיאה בבחירת תיקייה', err);
+  }
 }
 
 // ----- Folder handle persistence (IndexedDB) -----
@@ -493,7 +480,7 @@ async function getFolder() {
 }
 
 function updateFolderStatus() {
-  setStatus(dirHandle ? `📁 ${dirHandle.name}` : 'לא נבחרה תיקייה');
+  setStatus(dirHandle ? `📁 ${dirHandle.name}` : 'לא נבחרה תיקייה (Ctrl+Shift+O)');
 }
 
 function setStatus(text, isError = false) {
@@ -545,32 +532,23 @@ function withUndo(change) {
   undoStack.push(before);
   if (undoStack.length > UNDO_LIMIT) undoStack.shift();
   redoStack.length = 0;
-  updateUndoButton();
 }
 
 function undo() {
   if (!undoStack.length) return;
   redoStack.push(gridSnapshot());
   applySnapshot(undoStack.pop());
-  updateUndoButton();
 }
 
 function redo() {
   if (!redoStack.length) return;
   undoStack.push(gridSnapshot());
   applySnapshot(redoStack.pop());
-  updateUndoButton();
 }
 
 function clearUndoHistory() {
   undoStack.length = 0;
   redoStack.length = 0;
-  updateUndoButton();
-}
-
-function updateUndoButton() {
-  const btn = document.getElementById('undo-btn');
-  if (btn) btn.disabled = undoStack.length === 0;
 }
 
 // Clear every letter and black cell (the definitions stay); undoable
@@ -585,19 +563,40 @@ function cleanPuzzle() {
   });
   selectedClue = null;
   focusCell(0, 0);
-  setStatus('התשבץ נוקה — ↶ בטל (Ctrl+Z) מחזיר אותו');
+  setStatus('התשבץ נוקה — Ctrl+Z מחזיר אותו');
 }
 
-function setupUndo() {
-  document.getElementById('undo-btn').addEventListener('click', () => {
-    undo();
-    refocusGrid();
+// ----- Shortcut keys (instead of buttons) -----
+// Ctrl+S save, Ctrl+O load, Ctrl+Shift+O folder, Ctrl+Delete clean, "?" the
+// list of keys. Matched by physical key (e.code), so they also work on a
+// Hebrew layout. Ctrl+Z / Ctrl+Y are handled in the grid (handleKeyDown), so
+// the text editor keeps its own undo. Nothing fires while a dialog is open.
+function setupShortcuts() {
+  document.addEventListener('keydown', (e) => {
+    if (document.querySelector('dialog[open]')) return;
+    const editing = e.target.closest?.('input, textarea, [contenteditable="true"]');
+    const ctrl = e.ctrlKey || e.metaKey;
+
+    if (ctrl && !e.altKey && e.code === 'KeyS' && !e.shiftKey) {
+      e.preventDefault();
+      openSaveDialog();
+    } else if (ctrl && !e.altKey && e.code === 'KeyO') {
+      e.preventDefault();
+      if (e.shiftKey) chooseFolder();
+      else openLoadDialog();
+    } else if (ctrl && e.code === 'Delete' && !editing) {
+      e.preventDefault();
+      cleanPuzzle();
+    } else if ((e.key === '?' || (e.code === 'Slash' && e.shiftKey)) && !ctrl && !editing) {
+      e.preventDefault();
+      document.getElementById('keys-dialog').showModal();
+    }
   });
-  document.getElementById('clean-btn').addEventListener('click', () => {
-    cleanPuzzle();
-    refocusGrid();
-  });
-  updateUndoButton();
+
+  const dialog = document.getElementById('keys-dialog');
+  document.getElementById('keys-btn').addEventListener('click', () => dialog.showModal());
+  dialog.addEventListener('close', refocusGrid);
+  if (!FS_SUPPORTED) document.getElementById('keys-folder-row').hidden = true;
 }
 
 function reportError(message, err) {
@@ -1853,101 +1852,9 @@ function fitGrid() {
 const HINT_URL = 'http://127.0.0.1:8765/hint';
 let hint = null; // { key, level, clue, pattern, placements, lengths, anchor, offset, nudge, candidates, loading }
 
-// ----- Explanation (🔍 button / "?" key) -----
-// Shows, for the cursor's cell, the reasoning behind the clue matching: the
-// line's blocks, which clue the cell belongs to and why, where each
-// candidate clue can lie, and which cells can't be black. Updates as the
-// cursor moves, until turned off.
-let explainMode = false;
-
-function toggleExplain(on = !explainMode) {
-  explainMode = on;
-  document.getElementById('explain-btn').classList.toggle('active', on);
-  if (on) {
-    hint = null;
-    renderExplanation();
-  } else {
-    document.getElementById('hint-box').hidden = true;
-  }
-}
-
-function renderExplanation() {
-  showHint(explainCell());
-  document.getElementById('hint-box').classList.add('explain');
-}
-
-function explainCell() {
-  const kind = mode === 'row' ? 'row' : 'col';
-  const li = kind === 'row' ? currentRow : currentCol;
-  const pos = kind === 'row' ? currentCol : currentRow;
-  const cells = lineCells(kind, li);
-  const name = (p) => (kind === 'row' ? String(p + 1) : HEBREW_LABELS[p]);
-  const span = (a, z) => (z - a === 1 ? name(a) : `${name(a)}–${name(z - 1)}`);
-  const nums = (lo, hi) => (lo === hi ? `${lo + 1}` : `${lo + 1}–${hi + 1}`);
-  const lineName = kind === 'row' ? `שורה ${HEBREW_LABELS[li]}` : `עמודה ${li + 1}`;
-  const title = `🔍 ${lineName} · תא ${name(pos)}`;
-  const clues = (kind === 'row' ? parsedDefs?.rows : parsedDefs?.cols)?.[li]?.clues || [];
-  const C = clues.length;
-  const out = [];
-  const problem = lineProblem(kind, li);
-  if (problem) out.push(`⚠️ ${problem}`);
-  if (!C) {
-    out.push('אין הגדרות לשורה זו.');
-    return { title, text: out.join('\n') };
-  }
-
-  const runs = wordRuns(cells);
-  const i = runs.findIndex(r => pos >= r.start && pos < r.end);
-  const ranges = runClueRanges(kind, li, cells, runs, C, i);
-  out.push(`${C} הגדרות. בלוקים (תאים רצופים שאינם שחורים):`);
-  runs.forEach((r, k) => {
-    const mx = maxWordsIn(kind, li, cells, r);
-    const mn = k !== i && canBeWordless(kind, li, cells, r) ? 0 : 1;
-    let line = `• ${span(r.start, r.end)} (${r.end - r.start} תאים): ${mn === mx ? mx : `${mn}–${mx}`} מילים`;
-    if (ranges) {
-      const lo = ranges[k].first[0];
-      const hi = ranges[k].last[1];
-      line += lo <= hi ? ` · הגדרות אפשריות: ${nums(lo, hi)}` : ' · ללא הגדרה';
-    }
-    if (k === i) line += '  ← הסמן';
-    out.push(line);
-  });
-
-  if (cells[pos].classList.contains('black')) {
-    out.push('התא שחור.');
-    return { title, text: out.join('\n') };
-  }
-  const at = clueAt(kind, li, cells, pos, C);
-  out.push(at.index >= 0
-    ? `✔ התא שייך להגדרה ${at.index + 1} ("${clues[at.index]}"): ${at.reason}.`
-    : `✘ לא ידוע לאיזו הגדרה התא שייך: ${at.reason}.`);
-
-  if (i >= 0 && ranges) {
-    const run = runs[i];
-    for (let k = ranges[i].first[0]; k <= ranges[i].last[1]; k++) {
-      const loc = locateClue(kind, li, cells, runs, C, k, i, false);
-      if (!loc || loc.runIndex !== i) continue;
-      const pl = wordPlacements(kind, li, cells, run, loc.inner);
-      const where = pl.slice(0, 6).map(q => `${span(run.start + q.start, run.start + q.start + q.len)} (${q.len})`);
-      out.push(`הגדרה ${k + 1}: ${pl.length} מיקומים אפשריים — ${where.join(', ')}${pl.length > 6 ? ', …' : ''}`);
-    }
-    const blocked = [];
-    for (let p = run.start; p < run.end; p++) {
-      const why = blackReason(kind, li, cells, p);
-      if (why && why !== 'יש בו אות') blocked.push(`${name(p)} (${why})`);
-    }
-    out.push(`תאים ריקים בבלוק שאינם יכולים להיות שחורים: ${blocked.join(', ') || 'אין'}`);
-  }
-  return { title, text: out.join('\n') };
-}
-
 function setupHints() {
   document.getElementById('hint-btn').addEventListener('click', () => {
     requestHint();
-    refocusGrid();
-  });
-  document.getElementById('explain-btn').addEventListener('click', () => {
-    toggleExplain();
     refocusGrid();
   });
 }
@@ -2173,7 +2080,6 @@ function fitsPattern(answer, w) {
 }
 
 async function requestHint() {
-  if (explainMode) toggleExplain(false);
   const ctx = currentWordContext();
   if (ctx.error) {
     showHint({ text: ctx.error });
@@ -2275,7 +2181,6 @@ function renderHint() {
 
 function showHint({ title = '', text, error = false }) {
   const box = document.getElementById('hint-box');
-  box.classList.remove('explain');
   box.replaceChildren();
   if (title) {
     const t = document.createElement('div');
@@ -2293,10 +2198,6 @@ function showHint({ title = '', text, error = false }) {
 
 // Hide the hint when the cursor leaves its word; refresh it when letters change
 function refreshHintBox() {
-  if (explainMode) {
-    renderExplanation();
-    return;
-  }
   const box = document.getElementById('hint-box');
   if (!box || box.hidden) return;
   if (!hint) {

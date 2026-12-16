@@ -25,14 +25,14 @@ The window is split into three side-by-side columns (RTL, right to left):
 │ ...                │  א. … / …          │                      │
 │ ל [ ][ ][ ]   [ ]  │ אנכי               │                      │
 │                    │  1. … / …          │                      │
-│ Mode: שורה ↔       │                    │ [🔍 Extract][🎲 New] │
-│ 💾 📂 📁           │                    │                      │
+│ Mode: שורה ↔  ⌨️    │                    │ [🔍 Extract][🎲 New] │
+│                    │                    │                      │
 └────────────────────┴────────────────────┴──────────────────────┘
 ```
 
 - **Newspaper** (right, widest flexible column) — embedded newspaper page, the OCR button and 🎲 (a new generated puzzle, see below).
 - **Definitions** (middle, flexible) — parsed definitions list, or the raw OCR text for corrections. Shows a hint until text is extracted or a puzzle is loaded.
-- **Crossword grid** (left) — 12×12 interactive grid, mode indicator, Save/Load.
+- **Crossword grid** (left) — 12×12 interactive grid, mode indicator, ⌨️ (the list of shortcut keys), and links that open Google Maps 🗺️, the Milon Online dictionary 📘 and Hebrew Wikipedia 🌐 in a new tab. Save, load, folder, undo and clean are keys, not buttons.
 
 ### Resizable columns
 
@@ -56,16 +56,17 @@ The window is split into three side-by-side columns (RTL, right to left):
 | **Type a dot (`.`)** | Marks the cell as end-of-word (black circle), advances cursor |
 | **Space bar** | Toggles between row mode (↔) and column mode (↕) — except on a locked cell (see below) |
 | **Click a cell** | Moves the cursor there; a cell whose word can only run one way switches the mode to it |
-| **`?`** | Shows / hides the explanation of the cursor's cell (see *Hints*) |
 | **Arrow keys** | Move the cursor in the corresponding direction; a cell whose word can only run one way switches the mode to it |
 | **Backspace** | Clears the current cell, or retreats and clears if already empty |
 | **Delete** | Clears the current cell without moving |
 | **Tab / Shift+Tab** | Advance / retreat the cursor |
-| **Ctrl+Z** / **↶ בטל** | Undo the last grid change (letter, black cell, deletion, cleaning); the cursor and mode return to where it was made |
+| **Ctrl+Z** | Undo the last grid change (letter, black cell, deletion, cleaning); the cursor and mode return to where it was made |
 | **Ctrl+Y** / **Ctrl+Shift+Z** | Redo |
-| **🧹 נקה** | Clear all letters and black cells (the definitions stay); undoable |
+| **Ctrl+Delete** | Clear all letters and black cells (the definitions stay); undoable |
+| **Ctrl+S** / **Ctrl+O** / **Ctrl+Shift+O** | Save / load / choose the save folder (see *Save / Load*) |
+| **`?`** or **⌨️** | Shows the list of shortcut keys |
 
-Undo/redo shortcuts go by the physical key, so they work on a Hebrew keyboard layout too (other Ctrl/Cmd shortcuts are left to the browser and never type a letter). The history keeps the last 500 changes; loading a puzzle starts a fresh history.
+Ctrl shortcuts go by the physical key, so they work on a Hebrew keyboard layout too (other Ctrl/Cmd shortcuts are left to the browser and never type a letter). Undo/redo work in the grid only (the text editor keeps its own); Ctrl+Delete doesn't fire in the text editor; no shortcut fires while a dialog is open. The history keeps the last 500 changes; loading a puzzle starts a fresh history.
 
 ### Cursor auto-advance
 
@@ -117,8 +118,6 @@ A **💡 רמז** button (bottom of the definitions column) gives a hint for the
 3. **Answer** — the full answer with its confidence, plus alternatives.
 
 **Words and clues.** A line's blocks of non-black cells (2+ cells) hold its words in order, one clue per word. Until every black cell is marked, the app doesn't assume block k holds clue k: a block holds at most as many words as fit with a black cell between them where a cell can be black (empty, not next to a black cell, allowed by the rules below — `maxWordsIn`; a block filled with letters holds exactly one), and it may hold none if the rules below allow it to be only black cells and lone letters (`canBeWordless`). From these bounds it works out which clues each block can hold (`runClueRanges`). The cursor's clue is bolded only when certain: the cursor is in a block holding one known word, within 2 cells of a block's start (its first word) or end (its last word), or every possible placement of some clue (see below) covers the cursor's cell. A hint's clue is located in a block the same way; if no single block is certain, the hint uses the clue alone. If a line contradicts the rules (e.g. a clue missing from the OCR text), the app falls back to "a block without two adjacent letters may hold no word".
-
-**Explanation on demand** (a debugging aid, to be removed later): the **🔍 ? = הסבר** button in the shortcut line under the grid, or the **`?`** key in the grid, toggles an explanation of the cursor's cell in the hint box, updated as the cursor moves: the line's blocks (how many words each can hold, which clues), which clue the cell belongs to and which rule decided it, where each candidate clue can lie, and which empty cells can't be black and why.
 
 **Lines that break the rules** get their label shown in red, in the grid header and in the definitions list; the tooltip says why (`lineProblem`): two adjacent black cells, a letter boxed in on all four sides (it belongs to no word), more blocks that must hold a word than the line has clues (a wrong cell, or a clue missing from the OCR text), or no room for all its clues. On the solved puzzles, complete and in solving-like partial states, no correct line was ever flagged (17,112 lines checked).
 
@@ -179,7 +178,7 @@ A row of buttons appears under the grid when the puzzle has a solution. Newspape
   - black cells you haven't marked don't count as missing. When every letter is right: 🎉.
 - **🔤 גלה אות** reveals the cursor's cell (a letter, or "זה תא שחור").
 - **📖 גלה מילה** reveals the word under the cursor, in the current mode, including the black cells at its ends. On a cell with no word that way, it reveals the other direction's word and switches the mode.
-- Revealed cells are purple. Each reveal is one undo step (Ctrl+Z / ↶ בטל).
+- Revealed cells are purple. Each reveal is one undo step (Ctrl+Z).
 - A red or purple mark disappears as soon as its cell changes. Marks aren't saved in the file.
 - **👎** marks the answer under the cursor as a word that doesn't belong in a puzzle (odd, archaic, non-standard).
   - A dialog shows the word first; its last letter is shown in final form.
@@ -191,9 +190,9 @@ A row of buttons appears under the grid when the puzzle has a solution. Newspape
 
 Puzzles are stored as JSON files in a folder the user chooses — intended to be a **locally synced cloud folder** such as `~/Insync/Crosswords`.
 
-- **📁 תיקייה** — pick the folder (File System Access API). The handle is kept in IndexedDB, so it is remembered across sessions; Chrome may ask to re-confirm access once per session.
-- **💾 שמור** — dialog asking for a file name (defaults to the last used name, or today's date). Warns before overwriting.
-- **📂 טען** — lists the `.json` files in the folder, newest first; "ממיקום אחר…" opens any file.
+- **Ctrl+Shift+O** — pick the folder (File System Access API). The handle is kept in IndexedDB, so it is remembered across sessions; Chrome may ask to re-confirm access once per session.
+- **Ctrl+S** — dialog asking for a file name (defaults to the last used name, or today's date). Warns before overwriting.
+- **Ctrl+O** — lists the `.json` files in the folder, newest first; "ממיקום אחר…" opens any file.
 - Browsers without the API (Firefox, Safari) fall back to download / file upload.
 - Do **not** pick a GNOME Online Accounts (GVFS) mount: its rename semantics are unreliable and can rename unrelated files.
 

@@ -246,40 +246,72 @@ body.resizing iframe {
   color: #2e7d32;
 }
 
-.hint {
-  font-size: 13px;
-  color: #888;
+/* ⌨️ opens the list of shortcut keys, beside the mode */
+.mode-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
-/* 🔍 explanation toggle (a debugging aid), inside the shortcut line */
-.explain-btn {
-  font: inherit;
-  color: inherit;
-  padding: 1px 6px;
+.keys-btn {
+  font-size: 18px;
+  line-height: 1;
+  padding: 4px 8px;
   background: transparent;
   border: 1px solid #ccc;
-  border-radius: 6px;
+  border-radius: 8px;
   cursor: pointer;
 }
 
-.explain-btn:hover {
-  color: #555;
-  border-color: #999;
+/* 🗺️ 📘 🌐 links to reference sites (each opens in a new tab) */
+.site-links {
+  display: flex;
+  gap: 8px;
 }
 
-.explain-btn.active {
-  color: #8a4b00;
-  background: #fff3cd;
-  border-color: #f0c060;
+a.keys-btn {
+  text-decoration: none;
+}
+
+.keys-btn:hover {
+  border-color: #999;
+  background: #f5f5f5;
+}
+
+.keys-table {
+  width: 100%;
+  margin-top: 12px;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.keys-table td {
+  padding: 4px 0;
+  vertical-align: baseline;
+}
+
+.keys-table td:first-child {
+  white-space: nowrap;
+  padding-left: 16px;
+}
+
+.keys-table tr.keys-gap td {
+  padding-top: 12px;
+}
+
+.keys-table kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  font-size: 13px;
+  line-height: 1.4;
+  font-family: inherit;
+  background: #f5f5f5;
+  border: 1px solid #ccc;
+  border-bottom-width: 2px;
+  border-radius: 4px;
 }
 
 /* ===== Save/Load Buttons ===== */
-.file-buttons {
-  display: flex;
-  gap: 10px;
-  margin-top: 4px;
-}
-
 .file-btn:disabled {
   opacity: 0.45;
   cursor: default;
@@ -681,12 +713,6 @@ body.resizing iframe {
   font-size: 15px;
   line-height: 1.6;
   white-space: pre-line;
-}
-
-.hint-box.explain {
-  max-height: 55%;
-  font-size: 14px;
-  line-height: 1.5;
 }
 
 .hint-box.error {

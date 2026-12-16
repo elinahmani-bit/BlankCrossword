@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>תשבץ ריק - דף עבודה</title>
-  <link rel="stylesheet" href="style.css?v=2f953d2f">
+  <link rel="stylesheet" href="style.css?v=9cebc556">
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 </head>
 <body>
@@ -26,7 +26,7 @@
     <!-- Definitions panel (middle) -->
     <div class="side-panel definitions-panel" id="definitions-panel">
       <h2 class="panel-title">הגדרות</h2>
-      <div id="defs-empty" class="defs-empty">נווטו בעיתון אל ההגדרות ולחצו על „🔍 חלץ טקסט”, טענו תשבץ שמור, או צרו תשבץ חדש ב„🎲 צור תשבץ”.</div>
+      <div id="defs-empty" class="defs-empty">נווטו בעיתון אל ההגדרות ולחצו על „🔍 חלץ טקסט”, טענו תשבץ שמור (Ctrl+O), או צרו תשבץ חדש ב„🎲 צור תשבץ”.</div>
       <div id="definitions-list" class="definitions-list" hidden></div>
       <div id="extracted-text" class="extracted-text" contenteditable="true"></div>
       <div id="hint-box" class="hint-box" role="status" aria-live="polite" hidden></div>
@@ -49,22 +49,22 @@
         <table id="crossword-grid"></table>
       </div>
       <div class="controls">
-        <div id="mode-indicator" class="mode-indicator">מצב: שורה ↔</div>
-        <div class="hint">רווח = החלפת מצב &nbsp;|&nbsp; נקודה = תא שחור &nbsp;|&nbsp; <button type="button" id="explain-btn" class="explain-btn" title="הסבר: כיצד התא שתחת הסמן מותאם להגדרה (כלי ניפוי; גם מקש ?)">🔍 ? = הסבר</button></div>
+        <div class="mode-row">
+          <div id="mode-indicator" class="mode-indicator">מצב: שורה ↔</div>
+          <button type="button" id="keys-btn" class="keys-btn" title="מקשי קיצור (גם מקש ?)" aria-label="מקשי קיצור">⌨️</button>
+        </div>
+        <div class="site-links">
+          <a class="keys-btn" href="https://www.google.com/maps/@32.226743,34.747009,9z?hl=iw" target="_blank" rel="noopener" title="מפות Google" aria-label="מפות Google">🗺️</a>
+          <a class="keys-btn" href="https://www.milononline.net/" target="_blank" rel="noopener" title="מילון עברי (מילון אונליין)" aria-label="מילון עברי">📘</a>
+          <a class="keys-btn" href="https://he.wikipedia.org/wiki/%D7%A2%D7%9E%D7%95%D7%93_%D7%A8%D7%90%D7%A9%D7%99" target="_blank" rel="noopener" title="ויקיפדיה" aria-label="ויקיפדיה">🌐</a>
+        </div>
         <div id="solve-buttons" class="solve-buttons" hidden>
           <button id="check-btn" class="file-btn save-btn" title="בדיקה מול הפתרון: אותיות ותאים שחורים שגויים מסומנים באדום">✔ בדוק</button>
           <button id="reveal-letter-btn" class="file-btn load-btn" title="גילוי התא שתחת הסמן">🔤 גלה אות</button>
           <button id="reveal-word-btn" class="file-btn load-btn" title="גילוי המילה שתחת הסמן (בכיוון המצב), כולל התאים השחורים שבקצותיה">📖 גלה מילה</button>
           <button id="unwanted-btn" class="file-btn load-btn" title="המילה שתחת הסמן לא מתאימה לתשבץ: הוספתה לרשימת המילים הלא רצויות (tools/unwanted-words), כך שלא תופיע בתשבצים הבאים">👎</button>
         </div>
-        <div class="file-buttons">
-          <button id="save-btn" class="file-btn save-btn">💾 שמור</button>
-          <button id="load-btn" class="file-btn load-btn">📂 טען</button>
-          <button id="folder-btn" class="file-btn load-btn" title="בחירת תיקיית השמירה">📁 תיקייה</button>
-          <button id="undo-btn" class="file-btn load-btn" title="ביטול השינוי האחרון בתשבץ (Ctrl+Z; חזרה: Ctrl+Y)">↶ בטל</button>
-          <button id="clean-btn" class="file-btn load-btn" title="ניקוי כל האותיות והתאים השחורים (ההגדרות נשארות; ניתן לבטל)">🧹 נקה</button>
-          <input type="file" id="load-input" accept=".json" hidden>
-        </div>
+        <input type="file" id="load-input" accept=".json" hidden>
         <div id="file-status" class="file-status" role="status" aria-live="polite"></div>
       </div>
     </div>
@@ -100,7 +100,7 @@
   <dialog id="generate-dialog" class="file-dialog">
     <form method="dialog">
       <h3>🎲 תשבץ חדש</h3>
-      <p class="dialog-text">התשבץ וההגדרות שעל המסך יוחלפו בתשבץ חדש (היצירה נמשכת כ-30–60 שניות). כדי לשמור את הנוכחי, בטלו ולחצו קודם „💾 שמור”.</p>
+      <p class="dialog-text">התשבץ וההגדרות שעל המסך יוחלפו בתשבץ חדש (היצירה נמשכת כ-30–60 שניות). כדי לשמור את הנוכחי, בטלו ושמרו קודם (Ctrl+S).</p>
       <div class="dialog-buttons">
         <button type="submit" value="ok" class="file-btn save-btn">🎲 צור</button>
         <button type="submit" value="cancel" class="file-btn load-btn">ביטול</button>
@@ -120,7 +120,32 @@
     </form>
   </dialog>
 
+  <!-- ⌨️ dialog: keyboard shortcuts -->
+  <dialog id="keys-dialog" class="file-dialog keys-dialog">
+    <form method="dialog">
+      <h3>⌨️ מקשי קיצור</h3>
+      <table class="keys-table">
+        <tr><td>א–ת</td><td>כתיבת אות (אותיות סופיות נשמרות כרגילות)</td></tr>
+        <tr><td><kbd>רווח</kbd></td><td>החלפת מצב: שורה ↔ עמודה</td></tr>
+        <tr><td><kbd>.</kbd></td><td>תא שחור</td></tr>
+        <tr><td><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></td><td>מעבר בין תאים</td></tr>
+        <tr><td><kbd dir="ltr">Tab</kbd> / <kbd dir="ltr">Shift+Tab</kbd></td><td>התא הבא / הקודם</td></tr>
+        <tr><td><kbd dir="ltr">Backspace</kbd></td><td>מחיקה וחזרה לתא הקודם</td></tr>
+        <tr><td><kbd dir="ltr">Delete</kbd></td><td>מחיקת התא</td></tr>
+        <tr class="keys-gap"><td><kbd dir="ltr">Ctrl+Z</kbd> / <kbd dir="ltr">Ctrl+Y</kbd></td><td>ביטול / חזרה</td></tr>
+        <tr><td><kbd dir="ltr">Ctrl+S</kbd></td><td>שמירה</td></tr>
+        <tr><td><kbd dir="ltr">Ctrl+O</kbd></td><td>טעינה</td></tr>
+        <tr id="keys-folder-row"><td><kbd dir="ltr">Ctrl+Shift+O</kbd></td><td>בחירת תיקיית השמירה</td></tr>
+        <tr><td><kbd dir="ltr">Ctrl+Delete</kbd></td><td>ניקוי התשבץ: כל האותיות והתאים השחורים (ההגדרות נשארות; ניתן לבטל)</td></tr>
+        <tr class="keys-gap"><td><kbd>?</kbd></td><td>חלון זה</td></tr>
+      </table>
+      <div class="dialog-buttons">
+        <button type="submit" class="file-btn save-btn">סגור</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="definitions.js?v=a7acbd7c"></script>
-  <script src="app.js?v=2506dac8"></script>
+  <script src="app.js?v=6b00a561"></script>
 </body>
 </html>

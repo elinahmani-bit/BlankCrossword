@@ -21,7 +21,7 @@ SIZE = 12
 # Measured on 31 completed newspaper puzzles (see docs/GENERATOR-PLAN.md)
 NEWSPAPER_LIMITS = {
     'black': (26, 34),           # black cells in the grid
-    'words': (42, 52),           # words in the puzzle
+    'words': (42, 54),           # words in the puzzle (54: 2025-02-07)
     'words_per_line': (1, 4),    # words in each row and column
     'black_per_line': (1, 5),    # black cells in each row and column
     'two_letter': (0, 10),       # 2-letter words
