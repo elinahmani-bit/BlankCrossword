@@ -46,7 +46,7 @@ class TestCollection(unittest.TestCase):
         ]}])
 
     def test_answers_replace_the_grid_answer(self):
-        # Set with ✍️ in the app: a fuller spelling, or more answers to one clue
+        # Set with Ctrl+E in the app: a fuller spelling, or more answers to one clue
         self.save('2025-01-03.json', puzzle([
             {'clue': 'ציור בצבעי מים', 'answer': 'אקורל', 'answers': ['אקוורל']},
             {'clue': 'התנגד למנהיגותו של משה', 'answer': 'אבירמ', 'answers': ['אבירם', 'דתן', 'קורח', 'דתנ']},

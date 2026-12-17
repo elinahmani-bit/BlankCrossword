@@ -585,6 +585,9 @@ function setupShortcuts() {
       e.preventDefault();
       if (e.shiftKey) chooseFolder();
       else openLoadDialog();
+    } else if (ctrl && !e.altKey && !e.shiftKey && e.code === 'KeyE' && !editing) {
+      e.preventDefault();
+      editActiveAnswers();
     } else if (ctrl && e.code === 'Delete' && !editing) {
       e.preventDefault();
       cleanPuzzle();
@@ -946,7 +949,7 @@ function restoreState(data) {
   clearUndoHistory();
 }
 
-// ===== Answers for the collection (✍️) =====
+// ===== Answers for the collection (Ctrl+E) =====
 // A clue's answers as they should go into the collection, when they differ
 // from the grid: a fuller spelling than the grid has room for (אקורל →
 // אקוורל), or more answers that fit the same clue (אבירם, דתן, קורח). Kept
@@ -988,6 +991,25 @@ function gridAnswerFor(kind, line, clue) {
 }
 
 let answersTarget = null; // { kind, line, clue } being edited
+
+// Ctrl+E: the answers of the active clue (the bold one: the cursor's word, or
+// a clue clicked in the list)
+function editActiveAnswers() {
+  if (puzzleExtras.solution) {
+    setStatus('בתשבץ שנוצר במחשב אין תשובות לאוסף');
+    return;
+  }
+  const el = document.querySelector('#definitions-list .def-clue.active');
+  const entry = el?.closest('.def-entry');
+  if (!el || !parsedDefs) {
+    setStatus('אין הגדרה פעילה: הציבו את הסמן במילה, או לחצו על ההגדרה ברשימה');
+    return;
+  }
+  const kind = entry.dataset.kind;
+  const index = Number(entry.dataset.index);
+  const k = [...entry.querySelectorAll('.def-clue')].indexOf(el);
+  openAnswersDialog(kind, index, (kind === 'row' ? parsedDefs.rows : parsedDefs.cols)[index].clues[k]);
+}
 
 function openAnswersDialog(kind, line, clue) {
   answersTarget = { kind, line, clue };
@@ -1536,14 +1558,16 @@ function renderDefinitionsList() {
           c.title = 'לחיצה: בחירה לרמז · לחיצה כפולה: עריכה';
           clues.appendChild(c);
           if (puzzleExtras.solution) return; // generated puzzles aren't imported
+          // The answers set with Ctrl+E, as a note after the clue (click = edit)
           const answers = clueAnswers.get(answersKey(kind, i, clue));
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'def-answers' + (answers ? ' set' : '');
-          btn.dataset.clue = String(k);
-          btn.textContent = answers ? `✍️ ${answers.map(withFinalLetter).join(' · ')}` : '✍️';
-          btn.title = 'התשובות שייכנסו לאוסף: כתיב מלא יותר מזה שבתשבץ, או כמה תשובות לאותה הגדרה';
-          clues.appendChild(btn);
+          if (!answers) return;
+          const note = document.createElement('button');
+          note.type = 'button';
+          note.className = 'def-answers';
+          note.dataset.clue = String(k);
+          note.textContent = answers.map(withFinalLetter).join(' · ');
+          note.title = 'התשובות שייכנסו לאוסף במקום התשובה שבתשבץ (לחיצה או Ctrl+E: עריכה)';
+          clues.appendChild(note);
         });
       }
       li.append(label, clues);

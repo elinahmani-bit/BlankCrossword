@@ -59,7 +59,7 @@ def puzzle_files(folder=PUZZLES):
     """The newspaper puzzles in the folder, oldest name first:
     [{'name', 'pairs': [(answer, clue, where)], 'unsolved': count}].
     'unsolved' counts words without a full answer or a clue; their pairs are
-    left out. A word's 'answers' (set with ✍️ in the app: a fuller spelling, or
+    left out. A word's 'answers' (set with Ctrl+E in the app: a fuller spelling, or
     more answers to the same clue) replace the grid's answer. Generated puzzles and files that aren't puzzles are skipped."""
     puzzles = []
     for path in sorted(glob.glob(os.path.join(folder, '*.json'))):
