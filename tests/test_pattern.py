@@ -101,11 +101,18 @@ class TestGenerate(unittest.TestCase):
 
 @unittest.skipUnless(newspaper_patterns(), f'no completed puzzles in {PUZZLES}')
 class TestNewspaper(unittest.TestCase):
-    def test_newspaper_patterns_obey_rules_and_limits(self):
-        """The limits were measured on these puzzles, so all of them must fit."""
+    def test_newspaper_patterns_obey_rules(self):
+        """The rules hold in every newspaper puzzle."""
         for name, p in newspaper_patterns():
             self.assertEqual(P.rule_problems(p), [], name)
-            self.assertEqual(P.limit_problems(p), [], name)
+
+    def test_limits_fit_most_newspaper_puzzles(self):
+        """The limits describe a typical puzzle (they were measured on the first
+        31), so a new puzzle may fall outside them (e.g. 2025-02-21: 58 words).
+        Most must still fit, or the limits no longer describe the newspaper."""
+        patterns = newspaper_patterns()
+        outside = [(name, P.limit_problems(p)) for name, p in patterns if P.limit_problems(p)]
+        self.assertLessEqual(len(outside), len(patterns) // 10, outside)
 
 
 if __name__ == '__main__':

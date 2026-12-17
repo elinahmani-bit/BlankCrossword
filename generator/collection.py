@@ -44,11 +44,23 @@ def is_generated(data):
     return 'generated' in data or 'solution' in data
 
 
+def word_answers(word):
+    """A saved word's answers, without final letters: its 'answers' list when
+    set, else the grid's answer."""
+    answers = word.get('answers')
+    if isinstance(answers, list) and answers:
+        found = [''.join(str(a).split()).translate(FINALS) for a in answers]
+    else:
+        found = [str(word.get('answer', '')).translate(FINALS)]
+    return list(dict.fromkeys(found))
+
+
 def puzzle_files(folder=PUZZLES):
     """The newspaper puzzles in the folder, oldest name first:
     [{'name', 'pairs': [(answer, clue, where)], 'unsolved': count}].
     'unsolved' counts words without a full answer or a clue; their pairs are
-    left out. Generated puzzles and files that aren't puzzles are skipped."""
+    left out. A word's 'answers' (set with ✍️ in the app: a fuller spelling, or
+    more answers to the same clue) replace the grid's answer. Generated puzzles and files that aren't puzzles are skipped."""
     puzzles = []
     for path in sorted(glob.glob(os.path.join(folder, '*.json'))):
         try:
@@ -63,10 +75,11 @@ def puzzle_files(folder=PUZZLES):
         for kind in ('horizontal', 'vertical'):
             for entry in data.get(kind, []):
                 for word in entry.get('words', []):
-                    answer = str(word.get('answer', '')).translate(FINALS)
                     clue = ' '.join(str(word.get('clue', '')).split())
-                    if ANSWER_RE.match(answer) and clue:
-                        pairs.append((answer, clue, f"{name} {entry.get('label', '')}".strip()))
+                    answers = [a for a in word_answers(word) if ANSWER_RE.match(a)]
+                    if answers and clue:
+                        where = f"{name} {entry.get('label', '')}".strip()
+                        pairs.extend((answer, clue, where) for answer in answers)
                     else:
                         unsolved += 1
         puzzles.append({'name': name, 'pairs': pairs, 'unsolved': unsolved})

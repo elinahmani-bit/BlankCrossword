@@ -815,6 +815,42 @@ a.keys-btn {
   cursor: text;
 }
 
+/* ✍️ a clue's answers for the collection: shown on the active clue (the
+   cursor's, or one clicked in the list), and wherever answers are set */
+.def-answers {
+  display: none;
+  margin-inline-start: 4px;
+  padding: 0 4px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  color: #1565c0;
+  background: transparent;
+  border: 1px solid #90caf9;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.def-clue.active + .def-answers,
+.def-answers.set {
+  display: inline;
+}
+
+.def-answers.set {
+  background: #e3f2fd;
+  border-color: transparent;
+}
+
+.def-answers:hover {
+  border-color: #1565c0;
+}
+
+.dialog-note {
+  margin-top: 8px;
+  font-size: 13px;
+  color: #666;
+}
+
 /* A line whose cells break the puzzle's rules (tooltip says why) */
 #crossword-grid th.problem,
 .def-label.problem {

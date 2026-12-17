@@ -46,6 +46,7 @@ python3 tools/build-collection.py     # or: tools/build.sh   (about a second)
 ```
 
 - **What is imported:** each newspaper puzzle in `~/Insync/Crosswords` that isn't listed in `data/imported-puzzles` yet. Its solved answers are added with their clues, and its name is added to the list.
+- **✍️ answers:** a word with `answers` (set with ✍️ in the app) adds those answers with its clue instead of the grid's answer: a fuller spelling, or several answers to one clue. Such a word counts as solved even if its cells aren't filled.
 - **Skipped:** generated puzzles (files with a `solution`), and pairs already in the collection.
 - **Unfinished puzzles wait:** a puzzle with an unsolved word (a `_`, or no clue) isn't imported until it is finished, and the command lists it as "waiting". `--include-unfinished` imports its solved words now.
 - **Your edits are safe:** an imported puzzle is never read again, so nothing overwrites what you changed in the editor. A fix in a puzzle file after it was imported doesn't reach the collection; fix it in the editor instead (or delete the puzzle's line from `data/imported-puzzles` and run the import again, which adds its pairs that aren't in the collection).

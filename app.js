@@ -18,6 +18,7 @@ document.addEventListener('DOMContentLoaded', () => {
   setupLayout();
   setupHints();
   setupShortcuts();
+  setupAnswers();
   setupGenerate();
   setupSolving();
   focusCell(0, 0);
@@ -862,14 +863,14 @@ function buildWordEntries(kind, entries) {
       const r = ranges?.[k];
       const single = r && r.first[0] === r.first[1] && r.last[0] === r.last[1] && r.first[0] === r.last[0];
       if (single) used.add(r.first[0]);
-      return {
+      return withAnswers(kind, i, {
         clue: single ? clues[r.first[0]] : '',
         answer: cells.slice(run.start, run.end).map(cellChar).join(''),
         cells: `${posLabel(run.start)}-${posLabel(run.end - 1)}`,
-      };
+      });
     });
     clues.forEach((clue, k) => {
-      if (!used.has(k)) words.push({ clue, answer: '', cells: '' });
+      if (!used.has(k)) words.push(withAnswers(kind, i, { clue, answer: '', cells: '' }));
     });
     result.push({ label: lineLabel(i), words });
   }
@@ -937,11 +938,90 @@ function restoreState(data) {
   // Restore definitions text
   const extractedText = document.getElementById('extracted-text');
   extractedText.textContent = data.definitions || '';
+  restoreAnswers(data);
   updateDefinitions('list');
 
   // Reset cursor to top-right; a loaded puzzle starts a fresh undo history
   focusCell(0, 0);
   clearUndoHistory();
+}
+
+// ===== Answers for the collection (✍️) =====
+// A clue's answers as they should go into the collection, when they differ
+// from the grid: a fuller spelling than the grid has room for (אקורל →
+// אקוורל), or more answers that fit the same clue (אבירם, דתן, קורח). Kept
+// per clue (kind, line, clue text), saved as the word's "answers" in the
+// file; the collection imports them instead of the grid's answer.
+const clueAnswers = new Map(); // 'row|0|clue text' → ['אבירמ', 'דתנ', 'קורח']
+
+function answersKey(kind, line, clue) {
+  return `${kind}|${line}|${clue}`;
+}
+
+function withAnswers(kind, line, word) {
+  const answers = word.clue && clueAnswers.get(answersKey(kind, line, word.clue));
+  return answers ? { ...word, answers } : word;
+}
+
+// Comma-separated input → answers without final letters or spaces
+function parseAnswers(text) {
+  return [...new Set(text.split(/[,،]/).map(a => normalizeHebrew(a)).filter(a => a.length >= 2))];
+}
+
+function restoreAnswers(data) {
+  clueAnswers.clear();
+  for (const [field, kind] of [['horizontal', 'row'], ['vertical', 'col']]) {
+    (Array.isArray(data[field]) ? data[field] : []).forEach((entry, line) => {
+      for (const word of entry?.words || []) {
+        const answers = Array.isArray(word.answers) ? parseAnswers(word.answers.join(',')) : [];
+        if (word.clue && answers.length) clueAnswers.set(answersKey(kind, line, word.clue), answers);
+      }
+    });
+  }
+}
+
+// The grid's answer for a clue, if the clue's place in its line is known
+function gridAnswerFor(kind, line, clue) {
+  const entries = kind === 'row' ? parsedDefs?.rows : parsedDefs?.cols;
+  const word = buildWordEntries(kind, entries)[line].words.find(w => w.clue === clue && w.answer);
+  return word && !word.answer.includes(EMPTY_CHAR) ? word.answer : '';
+}
+
+let answersTarget = null; // { kind, line, clue } being edited
+
+function openAnswersDialog(kind, line, clue) {
+  answersTarget = { kind, line, clue };
+  const key = answersKey(kind, line, clue);
+  const fromGrid = gridAnswerFor(kind, line, clue);
+  const current = clueAnswers.get(key) || (fromGrid ? [fromGrid] : []);
+  document.getElementById('answers-clue').textContent = clue;
+  document.getElementById('answers-grid').textContent = fromGrid ? withFinalLetter(fromGrid) : '(עדיין לא מלאה)';
+  document.getElementById('answers-input').value = current.map(withFinalLetter).join(', ');
+  document.getElementById('answers-clear').hidden = !clueAnswers.has(key);
+  document.getElementById('answers-dialog').showModal();
+}
+
+function setupAnswers() {
+  const dialog = document.getElementById('answers-dialog');
+  const input = document.getElementById('answers-input');
+  dialog.addEventListener('close', () => {
+    const { kind, line, clue } = answersTarget || {};
+    answersTarget = null;
+    if (kind && dialog.returnValue === 'ok') {
+      const answers = parseAnswers(input.value);
+      const fromGrid = gridAnswerFor(kind, line, clue);
+      const key = answersKey(kind, line, clue);
+      // Just the grid's own answer is no change
+      if (answers.length && !(answers.length === 1 && answers[0] === fromGrid)) clueAnswers.set(key, answers);
+      else clueAnswers.delete(key);
+    } else if (kind && dialog.returnValue === 'clear') {
+      clueAnswers.delete(answersKey(kind, line, clue));
+    }
+    dialog.returnValue = '';
+    renderDefinitionsList();
+    updateActiveDefinition();
+    refocusGrid();
+  });
 }
 
 // ===== Generated puzzles (🎲) =====
@@ -1214,7 +1294,7 @@ function setupSolving() {
       refocusGrid();
     });
   }
-  document.getElementById('unwanted-btn').addEventListener('click', askUnwanted);
+  document.getElementById('unwanted-btn')?.addEventListener('click', askUnwanted); // (the button may be commented out in index.html)
   const dialog = document.getElementById('unwanted-dialog');
   dialog.addEventListener('close', () => {
     if (dialog.returnValue === 'ok' && unwantedWord) sendUnwanted(unwantedWord);
@@ -1250,6 +1330,13 @@ function setupDefinitions() {
     const entry = e.target.closest('.def-entry');
     if (!entry) return;
     const index = Number(entry.dataset.index);
+    const answersBtn = e.target.closest('.def-answers');
+    if (answersBtn) {
+      const kind = entry.dataset.kind;
+      const clue = (kind === 'row' ? parsedDefs.rows : parsedDefs.cols)[index].clues[Number(answersBtn.dataset.clue)];
+      openAnswersDialog(kind, index, clue);
+      return;
+    }
     const clueEl = e.target.closest('.def-clue');
     if (clueEl) {
       const word = [...entry.querySelectorAll('.def-clue')].indexOf(clueEl);
@@ -1274,7 +1361,7 @@ function setupDefinitions() {
   // selected stretch, e.g. "ר." for "ד.")
   list.addEventListener('dblclick', (e) => {
     const entryEl = e.target.closest('.def-entry');
-    if (!entryEl || !parsedDefs || e.target.closest('.def-clue.editing')) return;
+    if (!entryEl || !parsedDefs || e.target.closest('.def-clue.editing, .def-answers')) return;
     const kind = entryEl.dataset.kind;
     const entry = (kind === 'row' ? parsedDefs.rows : parsedDefs.cols)[Number(entryEl.dataset.index)];
     if (entry.missing) {
@@ -1448,6 +1535,15 @@ function renderDefinitionsList() {
           c.textContent = clue;
           c.title = 'לחיצה: בחירה לרמז · לחיצה כפולה: עריכה';
           clues.appendChild(c);
+          if (puzzleExtras.solution) return; // generated puzzles aren't imported
+          const answers = clueAnswers.get(answersKey(kind, i, clue));
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'def-answers' + (answers ? ' set' : '');
+          btn.dataset.clue = String(k);
+          btn.textContent = answers ? `✍️ ${answers.map(withFinalLetter).join(' · ')}` : '✍️';
+          btn.title = 'התשובות שייכנסו לאוסף: כתיב מלא יותר מזה שבתשבץ, או כמה תשובות לאותה הגדרה';
+          clues.appendChild(btn);
         });
       }
       li.append(label, clues);

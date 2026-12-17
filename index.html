@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>תשבץ ריק - דף עבודה</title>
-  <link rel="stylesheet" href="style.css?v=9cebc556">
+  <link rel="stylesheet" href="style.css?v=c804666f">
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 </head>
 <body>
@@ -62,7 +62,7 @@
           <button id="check-btn" class="file-btn save-btn" title="בדיקה מול הפתרון: אותיות ותאים שחורים שגויים מסומנים באדום">✔ בדוק</button>
           <button id="reveal-letter-btn" class="file-btn load-btn" title="גילוי התא שתחת הסמן">🔤 גלה אות</button>
           <button id="reveal-word-btn" class="file-btn load-btn" title="גילוי המילה שתחת הסמן (בכיוון המצב), כולל התאים השחורים שבקצותיה">📖 גלה מילה</button>
-          <button id="unwanted-btn" class="file-btn load-btn" title="המילה שתחת הסמן לא מתאימה לתשבץ: הוספתה לרשימת המילים הלא רצויות (tools/unwanted-words), כך שלא תופיע בתשבצים הבאים">👎</button>
+          <!-- button id="unwanted-btn" class="file-btn load-btn" title="המילה שתחת הסמן לא מתאימה לתשבץ: הוספתה לרשימת המילים הלא רצויות (tools/unwanted-words), כך שלא תופיע בתשבצים הבאים">👎</button -->
         </div>
         <input type="file" id="load-input" accept=".json" hidden>
         <div id="file-status" class="file-status" role="status" aria-live="polite"></div>
@@ -120,6 +120,22 @@
     </form>
   </dialog>
 
+  <!-- ✍️ dialog: a clue's answers for the collection -->
+  <dialog id="answers-dialog" class="file-dialog">
+    <form method="dialog">
+      <h3>✍️ תשובות לאוסף</h3>
+      <p class="dialog-text">הגדרה: „<b id="answers-clue"></b>”<br>בתשבץ: <b id="answers-grid"></b></p>
+      <label for="answers-input">התשובות שייכנסו לאוסף (מופרדות בפסיקים)</label>
+      <input type="text" id="answers-input" autocomplete="off" spellcheck="false">
+      <p class="dialog-note">כתיב מלא יותר (אקורל ← אקוורל), או כמה תשובות לאותה הגדרה (אבירם, דתן, קורח). אלה ייכנסו לאוסף במקום התשובה שבתשבץ.</p>
+      <div class="dialog-buttons">
+        <button type="submit" value="ok" class="file-btn save-btn">שמור</button>
+        <button type="submit" value="clear" id="answers-clear" class="file-btn load-btn">כמו בתשבץ</button>
+        <button type="submit" value="cancel" class="file-btn load-btn">ביטול</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- ⌨️ dialog: keyboard shortcuts -->
   <dialog id="keys-dialog" class="file-dialog keys-dialog">
     <form method="dialog">
@@ -146,6 +162,6 @@
   </dialog>
 
   <script src="definitions.js?v=a7acbd7c"></script>
-  <script src="app.js?v=6b00a561"></script>
+  <script src="app.js?v=0ad0b7c8"></script>
 </body>
 </html>

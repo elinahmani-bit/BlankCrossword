@@ -108,6 +108,7 @@ Ctrl shortcuts go by the physical key, so they work on a Hebrew keyboard layout 
   - Double-clicking a line's **label** opens the text view with that line selected (useful when a line is recognized but split in the wrong place).
 - The entry for the cursor's row (row mode) or column (column mode) is highlighted, and the clue for the word under the cursor is bolded — when it is certain (see *Words and clues* below).
 - Clicking an entry jumps to the start of its row/column.
+- **✍️ Answers for the collection** (newspaper puzzles): the active clue (the cursor's, or one clicked in the list) shows a ✍️ button. It opens a dialog with the grid's answer and a field for the answers that go into the collection instead, separated by commas. Use it for a fuller spelling than the grid has room for (אקורל → אקוורל), or for more answers to the same clue (אבירם, דתן, קורח). Final letters and spaces are dropped. "כמו בתשבץ" goes back to the grid's answer. Set answers show next to their clue, and are saved as the word's `answers` in the file (kept per line and clue text).
 
 ## Hints (💡)
 

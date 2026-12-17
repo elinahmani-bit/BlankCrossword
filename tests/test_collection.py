@@ -45,6 +45,23 @@ class TestCollection(unittest.TestCase):
             ('ימ', 'ים בצפון', '2025-01-03 א'),
         ]}])
 
+    def test_answers_replace_the_grid_answer(self):
+        # Set with ✍️ in the app: a fuller spelling, or more answers to one clue
+        self.save('2025-01-03.json', puzzle([
+            {'clue': 'ציור בצבעי מים', 'answer': 'אקורל', 'answers': ['אקוורל']},
+            {'clue': 'התנגד למנהיגותו של משה', 'answer': 'אבירמ', 'answers': ['אבירם', 'דתן', 'קורח', 'דתנ']},
+            {'clue': 'עיר באיטליה', 'answer': '_____', 'answers': ['רומא']},   # grid unfinished
+            {'clue': 'מין כובע', 'answer': 'ברט', 'answers': []},                # empty list = the grid
+        ]))
+        self.assertEqual(C.puzzle_files(self.folder)[0], {'name': '2025-01-03', 'unsolved': 0, 'pairs': [
+            ('אקוורל', 'ציור בצבעי מים', '2025-01-03 א'),
+            ('אבירמ', 'התנגד למנהיגותו של משה', '2025-01-03 א'),
+            ('דתנ', 'התנגד למנהיגותו של משה', '2025-01-03 א'),
+            ('קורח', 'התנגד למנהיגותו של משה', '2025-01-03 א'),
+            ('רומא', 'עיר באיטליה', '2025-01-03 א'),
+            ('ברט', 'מין כובע', '2025-01-03 א'),
+        ]})
+
     def run_import(self, *extra):
         out = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'build-collection.py'),
                               '--puzzles', self.folder, '--out', self.out, '--imported', self.imported, *extra],
