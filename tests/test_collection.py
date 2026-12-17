@@ -42,25 +42,39 @@ class TestCollection(unittest.TestCase):
             f.write('{bad')
         self.assertEqual(C.puzzle_files(self.folder), [{'name': '2025-01-03', 'unsolved': 2, 'pairs': [
             ('יקב', 'מקום ייצור יין', '2025-01-03 א'),
-            ('ימ', 'ים בצפון', '2025-01-03 א'),
+            ('ים', 'ים בצפון', '2025-01-03 א'),
         ]}])
 
     def test_answers_replace_the_grid_answer(self):
         # Set with Ctrl+E in the app: a fuller spelling, or more answers to one clue
         self.save('2025-01-03.json', puzzle([
             {'clue': 'ציור בצבעי מים', 'answer': 'אקורל', 'answers': ['אקוורל']},
-            {'clue': 'התנגד למנהיגותו של משה', 'answer': 'אבירמ', 'answers': ['אבירם', 'דתן', 'קורח', 'דתנ']},
+            {'clue': 'התנגד למנהיגותו של משה', 'answer': 'אבירמ', 'answers': ['אבירם', 'דתנ', 'קורח', 'דתן']},
             {'clue': 'עיר באיטליה', 'answer': '_____', 'answers': ['רומא']},   # grid unfinished
             {'clue': 'מין כובע', 'answer': 'ברט', 'answers': []},                # empty list = the grid
+            {'clue': 'מועט אבל משובח', 'answer': 'קבונקי', 'answers': ['קב  ונקי']},   # as written
+            {'clue': 'אי בים הקריבי', 'answer': 'גמייקה', 'answers': ['ג׳מייקה', 'x']},  # an invalid one is left out
+            {'clue': 'אדמה', 'answer': 'עפר'},                                  # a final letter added
         ]))
         self.assertEqual(C.puzzle_files(self.folder)[0], {'name': '2025-01-03', 'unsolved': 0, 'pairs': [
             ('אקוורל', 'ציור בצבעי מים', '2025-01-03 א'),
-            ('אבירמ', 'התנגד למנהיגותו של משה', '2025-01-03 א'),
-            ('דתנ', 'התנגד למנהיגותו של משה', '2025-01-03 א'),
+            ('אבירם', 'התנגד למנהיגותו של משה', '2025-01-03 א'),
+            ('דתן', 'התנגד למנהיגותו של משה', '2025-01-03 א'),
             ('קורח', 'התנגד למנהיגותו של משה', '2025-01-03 א'),
             ('רומא', 'עיר באיטליה', '2025-01-03 א'),
             ('ברט', 'מין כובע', '2025-01-03 א'),
+            ('קב ונקי', 'מועט אבל משובח', '2025-01-03 א'),
+            ("ג'מייקה", 'אי בים הקריבי', '2025-01-03 א'),
+            ('עפר', 'אדמה', '2025-01-03 א'),
         ]})
+
+    def test_written_and_grid_forms(self):
+        for text, written, grid in (('קב ונקי', 'קב ונקי', 'קבונקי'), ('אבירמ', 'אבירם', 'אבירמ'),
+                                    ('ג׳מייקה', "ג'מייקה", 'גמייקה'), ('צה״ל', 'צה"ל', 'צהל'),
+                                    ('תל - אביב', 'תל-אביב', 'תלאביב'), (' קב   ונקי ', 'קב ונקי', 'קבונקי'),
+                                    ("ג'יפ", "ג'יפ", 'גיפ'), ('a', '', ''), ('א', '', ''), ('-אב', '', ''),
+                                    ("'אב", '', '')):
+            self.assertEqual((C.written_form(text), C.grid_form(C.written_form(text))), (written, grid), text)
 
     def run_import(self, *extra):
         out = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'build-collection.py'),
@@ -89,7 +103,7 @@ class TestCollection(unittest.TestCase):
         C.delete('יקב', 'מקום ייצור יין', path=self.out)
         self.save('2025-01-24.json', puzzle([{'clue': 'צבע', 'answer': 'אדום'}]))
         out, rows = self.run_import()
-        self.assertEqual([r[:2] for r in rows], [('חבל', 'מחוז'), ('חבל', 'מיתר'), ('אדומ', 'צבע')])
+        self.assertEqual([r[:2] for r in rows], [('חבל', 'מחוז'), ('חבל', 'מיתר'), ('אדום', 'צבע')])
         self.assertEqual(self.run_import()[0].splitlines()[0], 'no new puzzles to import')
 
         # The unfinished one, on request: its solved words only
@@ -123,20 +137,35 @@ class TestEditing(unittest.TestCase):
 
     def test_add(self):
         row = C.add(' שלום ', '  היפך  מלחמה ', self.path)
-        self.assertEqual((row['answer'], row['clue'], row['source']), ('שלומ', 'היפך מלחמה', 'manual'))
-        self.assertIn(('שלומ', 'היפך מלחמה', 'manual'), self.pairs())
-        for answer, clue in (('שלום', 'היפך מלחמה'), ('ש', 'קצר'), ('abc', 'x'), ('שלום', ''),
-                             ('שלום', 'א / ב'), ('שלום', 'א' * 101)):
+        self.assertEqual((row['answer'], row['clue'], row['source']), ('שלום', 'היפך מלחמה', 'manual'))
+        self.assertIn(('שלום', 'היפך מלחמה', 'manual'), self.pairs())
+        self.assertEqual(C.add('קב ונקי', 'מועט אבל משובח', self.path)['answer'], 'קב ונקי')
+        for answer, clue in (('שלום', 'היפך מלחמה'), ('שלומ', 'היפך מלחמה'), ('של ום', 'היפך מלחמה'),  # same grid form
+                             ('ש', 'קצר'), ('abc', 'x'), ('שלום', ''), ('שלום', 'א / ב'), ('שלום', 'א' * 101),
+                             ('אבגדהוזחטיכלמ', 'ארוך')):
             with self.assertRaises(C.EditError, msg=(answer, clue)):
                 C.add(answer, clue, self.path)
 
     def test_edit(self):
-        row = C.edit('חבל', 'אזור', 'חבל', 'מחוז', **self.kw)
-        self.assertEqual((row['clue'], row['source'], row['where']), ('מחוז', 'puzzle', '2025-01-03 א'))
+        row, respelled = C.edit('חבל', 'אזור', 'חבל', 'מחוז', **self.kw)
+        self.assertEqual((row['clue'], row['source'], row['where'], respelled), ('מחוז', 'puzzle', '2025-01-03 א', 0))
         with self.assertRaises(C.EditError):
             C.edit('חבל', 'מחוז', 'חבל', 'מיתר', **self.kw)       # that pair exists
         with self.assertRaises(C.EditError):
             C.edit('חבל', 'אין כזה', 'חבל', 'x', **self.kw)
+        self.assertFalse(os.path.exists(self.skipped))
+
+    def test_respell(self):
+        # A new spelling of the same answer (same clue) applies to all its pairs
+        row, respelled = C.edit('חבל', 'אזור', 'ח-בל', 'אזור', **self.kw)
+        self.assertEqual((row['answer'], respelled), ('ח-בל', 1))
+        self.assertEqual(self.pairs()[:2], [('ח-בל', 'אזור', 'puzzle'), ('ח-בל', 'מיתר', 'puzzle')])
+        self.assertEqual(C.respell('ח-בל', 'חבל', self.path), 2)
+        with self.assertRaises(C.EditError):
+            C.respell('חבל', 'חבר', self.path)            # other letters
+        with self.assertRaises(C.EditError):
+            C.respell('אין', 'אין', self.path)
+        C.edit('שקט', 'דממה', "ש'קט", 'דממה', **self.kw)     # a Wikipedia word respelled is not forgotten
         self.assertFalse(os.path.exists(self.skipped))
 
     def test_edit_wikipedia_answer_is_remembered(self):

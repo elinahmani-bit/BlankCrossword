@@ -39,6 +39,7 @@ from generator import claude_cli
 from generator import clues as gen_clues
 from generator import collection as gen_collection
 from generator import fill as gen_fill
+from generator import review as gen_review
 
 HOST = '127.0.0.1'
 PORT = int(os.environ.get('HINT_PORT', '8765'))
@@ -193,7 +194,7 @@ def word_list():
         stamp = (os.path.getmtime(path), os.path.getsize(path))
         if _words is None or stamp != _collection_stamp:
             rows = gen_collection.read(path)
-            words = gen_fill.WordList.from_answers(r['answer'] for r in rows)
+            words = gen_fill.WordList.from_answers(gen_collection.grid_form(r['answer']) for r in rows)
             for word in blocklists.read_all():
                 words.remove(word)
             _words, _clue_index, _collection_stamp = words, gen_clues.clue_index(rows), stamp
@@ -399,7 +400,8 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, {'word': word, 'added': added}, origin)
 
     def _collection(self, origin):
-        """The collection editor (collection.html): list, add, edit, delete, and
+        """The collection editor (collection.html): list (with spelling
+        suggestions), add, edit, delete, respell or dismiss a suggestion, and
         mark an answer unwanted (or not). Every change is written to the files
         at once; the generator reloads the collection on the next 🎲."""
         global _words
@@ -412,7 +414,7 @@ class Handler(BaseHTTPRequestHandler):
             action = req['action']
             if not isinstance(req, dict) or not isinstance(action, str):
                 raise ValueError
-            text = {k: req[k] for k in ('answer', 'clue', 'new_answer', 'new_clue') if k in req}
+            text = {k: req[k] for k in ('answer', 'clue', 'new_answer', 'new_clue', 'suggestion') if k in req}
             if not all(isinstance(v, str) and len(v) <= 300 for v in text.values()):
                 raise ValueError
         except (ValueError, KeyError, TypeError, AttributeError):
@@ -421,17 +423,24 @@ class Handler(BaseHTTPRequestHandler):
         C = gen_collection
         try:
             if action == 'list':
-                self._send(200, {'rows': C.read(C.PATH), 'unwanted': sorted(blocklists.read(blocklists.UNWANTED)[0]),
+                rows = C.read(C.PATH)
+                self._send(200, {'rows': rows, 'suggestions': gen_review.current(rows), 'unwanted': sorted(blocklists.read(blocklists.UNWANTED)[0]),
                                  'blocked': sorted(blocklists.read(blocklists.BLOCKED)[0])}, origin)
                 return
             if action == 'add':
                 result = {'row': C.add(text['answer'], text['clue'])}
             elif action == 'edit':
-                result = {'row': C.edit(text['answer'], text['clue'], text['new_answer'], text['new_clue'])}
+                row, respelled = C.edit(text['answer'], text['clue'], text['new_answer'], text['new_clue'])
+                result = {'row': row, 'respelled': respelled}
+            elif action == 'respell':      # apply a spelling suggestion to all the answer's pairs
+                result = {'changed': C.respell(text['answer'], text['new_answer'])}
+            elif action == 'dismiss':      # a spelling suggestion that is wrong
+                gen_review.dismiss(text['answer'], text['suggestion'])
+                result = {}
             elif action == 'delete':
                 result = {'left': C.delete(text['answer'], text['clue'])}
             elif action == 'unwanted':
-                word = blocklists.normalize(text['answer'])
+                word = blocklists.normalize(C.grid_form(text['answer']))
                 if not word or not isinstance(req.get('on'), bool):
                     raise C.EditError('בקשה לא תקינה')
                 if req['on']:

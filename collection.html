@@ -47,6 +47,10 @@
     .tag.off { background: #fee2e2; color: #991b1b; margin-inline-start: 4px; }
     #more { display: block; margin: 12px auto; }
     .hint { color: var(--muted); font-size: 13px; }
+    .suggestion { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: 8px; padding: 1px 2px 1px 6px;
+                  font-size: 13px; font-weight: 400; color: #6d5b00; background: #fff8c4; border: 1px solid #f0e08a; border-radius: 6px; }
+    .suggestion button { padding: 0 5px; font-size: 12px; background: transparent; border-color: transparent; }
+    .suggestion button:hover { background: #fff; border-color: #c9b44a; }
   </style>
 </head>
 <body>
@@ -58,7 +62,7 @@
   <main>
     <form class="panel" id="add-form" autocomplete="off">
       <h2>הוספה</h2>
-      <label>תשובה <input id="new-answer" placeholder="למשל: שלום"></label>
+      <label>תשובה <input id="new-answer" placeholder="כפי שנכתבת: קב ונקי" title="כפי שהתשובה נכתבת: אותיות סופיות, ובמקום הצורך רווח, מקף, גרש או גרשיים (ג'מייקה, צה&quot;ל)"></label>
       <label>הגדרה <input id="new-clue" placeholder="ההגדרה, כמו בעיתון"></label>
       <button type="submit" class="primary">➕ הוסף</button>
     </form>
@@ -78,13 +82,14 @@
         <option value="">הכול</option>
         <option value="in">בשימוש</option>
         <option value="off">לא בשימוש</option>
+        <option value="suggest" id="suggest-option">הצעות כתיב</option>
       </select></label>
       <label>מיון <select id="sort">
         <option value="answer">לפי תשובה</option>
         <option value="length">לפי אורך</option>
         <option value="source">לפי מקור</option>
       </select></label>
-      <span class="hint">✏️ עריכה (Enter שומר, Esc מבטל) · 🗑 מחיקה (לחיצה שנייה מאשרת) · 🚫 לא להשתמש בתשובה</span>
+      <span class="hint">✏️ עריכה (Enter שומר, Esc מבטל) · 🗑 מחיקה (לחיצה שנייה מאשרת) · 🚫 לא להשתמש בתשובה · הצעת כתיב: ✔ מחילה, ✖ דוחה</span>
     </div>
 
     <div id="status" role="status" aria-live="polite"></div>
@@ -94,6 +99,6 @@
     </table>
     <button id="more" hidden>הצג עוד</button>
   </main>
-  <script src="collection.js?v=1f5dfad7"></script>
+  <script src="collection.js?v=ee2365b7"></script>
 </body>
 </html>

@@ -246,7 +246,7 @@ if __name__ == '__main__':
     from . import collection
     seed = int(sys.argv[1]) if len(sys.argv) > 1 else None
     t0 = time.monotonic()
-    wl = WordList.from_answers(r['answer'] for r in collection.read())
+    wl = WordList.from_answers(collection.grid_form(r['answer']) for r in collection.read())
     t1 = time.monotonic()
     pat, filled, tries = generate_filled(wl, random.Random(seed))
     t2 = time.monotonic()

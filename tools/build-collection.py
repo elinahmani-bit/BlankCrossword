@@ -44,7 +44,7 @@ def main():
         print(f'waiting: {name} has {unsolved} unsolved words (finish it, or use --include-unfinished)')
 
     rows = collection.read(args.out)
-    answers = collections.Counter(r['answer'] for r in rows)
+    answers = collections.Counter(collection.grid_form(r['answer']) for r in rows)
     sources = collections.Counter(r['source'] for r in rows)
     print(f'collection: {len(answers)} answers, {len(rows)} pairs ('
           + ', '.join(f'{s} {n}' for s, n in sources.most_common()) + ')')

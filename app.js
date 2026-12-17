@@ -968,7 +968,20 @@ function withAnswers(kind, line, word) {
 
 // Comma-separated input → answers without final letters or spaces
 function parseAnswers(text) {
-  return [...new Set(text.split(/[,،]/).map(a => normalizeHebrew(a)).filter(a => a.length >= 2))];
+  return [...new Set(text.split(/[,،]/).map(writtenForm).filter(Boolean))];
+}
+
+// An answer as normally written (as the collection keeps it): final letters,
+// and where needed a space, hyphen, geresh or gershayim ("קב ונקי",
+// "ג'מייקה"). A bare grid form gets a final letter. '' if not valid.
+// (Same rules as written_form in generator/collection.py.)
+function writtenForm(text) {
+  let w = String(text).replace(/[׳`’]/g, "'").replace(/[״”]/g, '"').replace(/־/g, '-');
+  w = w.trim().split(/\s+/).join(' ').replace(/\s*-\s*/g, '-');
+  if (!/^[א-ת]['"א-ת]*(?:[ -][א-ת]['"א-ת]*)*$/.test(w)) return '';
+  const grid = normalizeHebrew(w);
+  if (grid.length < 2 || grid.length > 12) return '';
+  return w === grid ? withFinalLetter(w) : w;
 }
 
 function restoreAnswers(data) {
@@ -1018,7 +1031,7 @@ function openAnswersDialog(kind, line, clue) {
   const current = clueAnswers.get(key) || (fromGrid ? [fromGrid] : []);
   document.getElementById('answers-clue').textContent = clue;
   document.getElementById('answers-grid').textContent = fromGrid ? withFinalLetter(fromGrid) : '(עדיין לא מלאה)';
-  document.getElementById('answers-input').value = current.map(withFinalLetter).join(', ');
+  document.getElementById('answers-input').value = current.map(writtenForm).join(', ');
   document.getElementById('answers-clear').hidden = !clueAnswers.has(key);
   document.getElementById('answers-dialog').showModal();
 }
@@ -1034,7 +1047,7 @@ function setupAnswers() {
       const fromGrid = gridAnswerFor(kind, line, clue);
       const key = answersKey(kind, line, clue);
       // Just the grid's own answer is no change
-      if (answers.length && !(answers.length === 1 && answers[0] === fromGrid)) clueAnswers.set(key, answers);
+      if (answers.length && !(answers.length === 1 && answers[0] === withFinalLetter(fromGrid))) clueAnswers.set(key, answers);
       else clueAnswers.delete(key);
     } else if (kind && dialog.returnValue === 'clear') {
       clueAnswers.delete(answersKey(kind, line, clue));
@@ -1565,7 +1578,7 @@ function renderDefinitionsList() {
           note.type = 'button';
           note.className = 'def-answers';
           note.dataset.clue = String(k);
-          note.textContent = answers.map(withFinalLetter).join(' · ');
+          note.textContent = answers.join(' · ');
           note.title = 'התשובות שייכנסו לאוסף במקום התשובה שבתשבץ (לחיצה או Ctrl+E: עריכה)';
           clues.appendChild(note);
         });

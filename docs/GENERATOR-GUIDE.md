@@ -26,14 +26,14 @@ Everything runs locally. Generating uses no AI and costs nothing. (Claude is use
 ### What it is
 
 `data/collection.tsv` is a table of answers with their clues, one pair per line: `answer<TAB>clue<TAB>source<TAB>where`.
-- **answer:** Hebrew letters only, with no spaces and no final letter forms (שלום is written שלומ).
+- **answer:** as the answer is normally written: final letters, and where needed a space, hyphen, geresh or gershayim (`שלום`, `קב ונקי`, `ג'מייקה`, `צה"ל`). Its **grid form** is the letters alone, without final forms (`שלומ`, `קבונקי`, `גמייקה`, `צהל`): the generator, the word lists, duplicate checks, lengths and patterns all use the grid form (`grid_form()` in `generator/collection.py`).
 - **clue:** the clue as printed in the newspaper.
 - **source:** `puzzle` (a solved newspaper puzzle), `wikipedia` (see "Adding from Wikipedia" below) or `manual` (added in the editor).
 - **where:** the puzzle and line it came from (`2025-10-31 א`), the Wikipedia article title, or the date it was added in the editor.
 
-An answer may have several lines, one per different clue. A pair repeated in another week is kept once.
+An answer may have several lines, one per different clue. A pair repeated in another week is kept once (two spellings of the same grid form with the same clue count as the same pair).
 
-Today (2026-12-13) it holds 1,948 pairs for 1,901 answers: 1,601 pairs from puzzles and 347 from Wikipedia.
+Today (2026-12-17) it holds 2,709 pairs for 2,660 answers: 1,831 pairs from puzzles, 853 from Wikipedia and 25 added by hand.
 
 `data/` is **not in git**, because the newspaper's clues aren't ours to publish.
 
@@ -47,6 +47,7 @@ python3 tools/build-collection.py     # or: tools/build.sh   (about a second)
 
 - **What is imported:** each newspaper puzzle in `~/Insync/Crosswords` that isn't listed in `data/imported-puzzles` yet. Its solved answers are added with their clues, and its name is added to the list.
 - **Answers set with Ctrl+E:** a word with `answers` (set with Ctrl+E in the app) adds those answers with its clue instead of the grid's answer: a fuller spelling, or several answers to one clue. Such a word counts as solved even if its cells aren't filled.
+- **Spelling:** the grid's answer gets its final letter (אבירמ → אבירם). An answer set with Ctrl+E is taken as written.
 - **Skipped:** generated puzzles (files with a `solution`), and pairs already in the collection.
 - **Unfinished puzzles wait:** a puzzle with an unsolved word (a `_`, or no clue) isn't imported until it is finished, and the command lists it as "waiting". `--include-unfinished` imports its solved words now.
 - **Your edits are safe:** an imported puzzle is never read again, so nothing overwrites what you changed in the editor. A fix in a puzzle file after it was imported doesn't reach the collection; fix it in the editor instead (or delete the puzzle's line from `data/imported-puzzles` and run the import again, which adds its pairs that aren't in the collection).
@@ -58,10 +59,25 @@ Run it when you save newly solved puzzles. The helper notices the changed file o
 Open it with **📚** next to 🎲 in the app, or at http://127.0.0.1:8765/collection.html. It needs the helper (`./startHint.sh`).
 
 - **Search:** by text (in the answer or the clue), or by a letter pattern (`ש??ה`: `?` is any letter, and the pattern sets the length). Filter by length, source, and state (in use / not in use); sort by answer, length or source.
-- **✏️ Edit** the answer or the clue (Enter saves, Esc cancels). **🗑 Delete** (a second click confirms). **➕ Add** a new pair at the top.
+- **✏️ Edit** the answer or the clue (Enter saves, Esc cancels). A new spelling of the same answer (the same letters, e.g. `קבונקי` → `קב ונקי`) applies to all the answer's clues. **🗑 Delete** (a second click confirms). **➕ Add** a new pair at the top.
 - **🚫** stops using an answer in new puzzles (all its clues). It adds the answer to `tools/unwanted-words`, like 👎. **✅** brings it back. Answers in `blocked-words` show as "חסום" and can only be changed in the file.
 
 Every change is written to the collection at once and is final: the next 🎲 uses it without a restart, and imports never undo it. Deleting a Wikipedia row (or changing its answer) also records the word in `data/wikipedia-skipped.tsv`, so a later Wikipedia run doesn't pick it again. Pairs you add are marked `manual`.
+
+### Spelling suggestions
+
+Most answers came from puzzle grids, which have no spaces or geresh. `tools/review-answers.py` lists answers that are probably written differently:
+
+```bash
+python3 tools/review-answers.py                  # about a second; a couple of minutes when there are new two-word guesses to count
+python3 tools/review-answers.py --build-titles   # first re-read the titles from the Wikipedia dump (a few minutes)
+```
+
+- **כך בוויקיפדיה / בוויקימילון:** a Wikipedia or Wiktionary title has the same letters with a space, geresh, gershayim or hyphen (`גמייקה` → `ג'מייקה`, `קבונקי` → `קב ונקי`). Skipped for answers that are words as they are (common, or a one-word title), and for answers of 2–3 letters (mostly acronyms).
+- **אולי שתי מילים:** two common words with the same letters, which appear together in Wikipedia's text at least 5 times (`משכידו` → `משך ידו`). About half are right.
+- **אולי פ רגילה בסוף:** ends with ף, but usually written with a regular פ (loanwords: `טרמף` → `טרמפ`).
+
+In the editor, choose **מצב → הצעות כתיב**. Each suggestion shows next to its answer: **✔** writes the answer that way in all its pairs, **✖** dismisses it for good (`data/answer-suggestions-dismissed.tsv`). Run the tool again after importing new puzzles.
 
 ### Adding from Wikipedia
 
@@ -217,10 +233,13 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | `generator/blocklists.py` | reads and appends the two lists | yes |
 | `generator/claude_cli.py` | runs `claude -p` (for 💡 hints and Wikipedia clues) | yes |
 | `collection.html`, `collection.js` | the collection editor (📚) | yes |
+| `tools/review-answers.py`, `generator/review.py` | spelling suggestions for the editor | yes |
 | `hint-server.py` | helper: `/hint`, `/generate`, `/unwanted`, `/collection`, and serves the app | yes |
 | `tests/` | unit and endpoint tests | yes |
 | `data/collection.tsv` | the collection | **no** |
 | `data/imported-puzzles` | puzzles already imported, skipped by later imports | **no** |
 | `data/wikipedia-skipped.tsv` | Wikipedia entries rejected, never picked again | **no** |
-| `data/he_freq_50k.txt` | subtitle frequency list, used to rank Wikipedia entries | **no** |
+| `data/he_freq_50k.txt` | subtitle frequency list, used to rank Wikipedia entries and for spelling suggestions | **no** |
+| `data/answer-suggestions.tsv`, `data/answer-suggestions-dismissed.tsv` | open and dismissed spelling suggestions | **no** |
+| `data/written-titles.tsv`, `data/plain-titles.txt`, `data/split-counts.tsv` | Wikipedia/Wiktionary titles and phrase counts for the suggestions | **no** |
 | `data/samples/` | puzzles from `python3 -m generator.clues` | **no** |

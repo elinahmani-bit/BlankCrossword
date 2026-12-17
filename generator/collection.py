@@ -5,14 +5,17 @@ with a real clue instead of one written from scratch.
 
 File: data/collection.tsv (git-ignored: newspaper clues aren't ours to publish)
     answer<TAB>clue<TAB>source<TAB>where
-  - answer: as in the grid: Hebrew letters only, no spaces, no final letter forms
+  - answer: as normally written: final letters, and where needed spaces,
+            geresh/gershayim (' ") and hyphens ("קב ונקי", "ג'מייקה").
+            grid_form() gives it as in the grid ("קבונקי", "גמייקה"): the
+            generator, the word lists and duplicate checks use that form.
   - clue:   the clue, as printed
   - source: 'puzzle'    imported from a solved newspaper puzzle (tools/build-collection.py)
             'wikipedia' added by tools/add-wikipedia.py
             'manual'    added in the editor
   - where:  the puzzle file and line ("2025-10-31 א"), the Wikipedia article
             title, or the date it was added in the editor
-One row per (answer, clue) pair; an answer may have several clues.
+One row per (answer, clue) pair, by grid form; an answer may have several clues.
 
 The collection is the master copy. Each solved puzzle is imported once, and
 its name recorded in data/imported-puzzles, so later imports skip it: edits
@@ -36,7 +39,34 @@ IMPORTED = os.path.join(ROOT, 'data', 'imported-puzzles')
 PUZZLES = os.path.expanduser('~/Insync/Crosswords')
 FIELDS = ['answer', 'clue', 'source', 'where']
 FINALS = str.maketrans('םןץףך', 'מנצפכ')
-ANSWER_RE = re.compile(r'^[א-ת]{2,14}$')
+ANSWER_RE = re.compile(r'^[א-ת]{2,14}$')          # an answer's grid form
+FINAL_OF = dict(zip('מנצפכ', 'םןץףך'))
+# The written form: Hebrew letters (with finals), ' and " inside words, single
+# spaces or hyphens between words
+WRITTEN_RE = re.compile(r'''^[א-ת]['"א-ת]*(?:[ -][א-ת]['"א-ת]*)*$''')
+
+
+def grid_form(answer):
+    """The answer as in the grid: letters only, no final forms ("קב ונקי" → "קבונקי")."""
+    return re.sub('[^א-ת]', '', str(answer)).translate(FINALS)
+
+
+def with_final(word):
+    """A final form for the word's last letter ("אבירמ" → "אבירם")."""
+    return word[:-1] + FINAL_OF.get(word[-1], word[-1]) if word else word
+
+
+def written_form(text):
+    """Tidy a written answer: Hebrew geresh/gershayim/maqaf as ' " -, single
+    spaces, none around a hyphen. A bare grid form (no finals, no separators)
+    gets a final letter. Returns '' if it isn't a valid answer."""
+    text = str(text or '').translate(str.maketrans('׳״־`’”', '\'"-\'\'"'))
+    text = re.sub(r'\s*-\s*', '-', ' '.join(text.split()))
+    if not WRITTEN_RE.match(text) or not ANSWER_RE.match(grid_form(text)):
+        return ''
+    if text == grid_form(text):
+        text = with_final(text)
+    return text
 
 
 def is_generated(data):
@@ -45,14 +75,13 @@ def is_generated(data):
 
 
 def word_answers(word):
-    """A saved word's answers, without final letters: its 'answers' list when
-    set, else the grid's answer."""
+    """A saved word's valid answers, written (see written_form): its 'answers'
+    list when set, else the grid's answer."""
     answers = word.get('answers')
-    if isinstance(answers, list) and answers:
-        found = [''.join(str(a).split()).translate(FINALS) for a in answers]
-    else:
-        found = [str(word.get('answer', '')).translate(FINALS)]
-    return list(dict.fromkeys(found))
+    if not (isinstance(answers, list) and answers):
+        answers = [word.get('answer', '')]
+    found = [written_form(a) for a in answers]
+    return list(dict.fromkeys(a for a in found if a))
 
 
 def puzzle_files(folder=PUZZLES):
@@ -76,7 +105,7 @@ def puzzle_files(folder=PUZZLES):
             for entry in data.get(kind, []):
                 for word in entry.get('words', []):
                     clue = ' '.join(str(word.get('clue', '')).split())
-                    answers = [a for a in word_answers(word) if ANSWER_RE.match(a)]
+                    answers = word_answers(word)
                     if answers and clue:
                         where = f"{name} {entry.get('label', '')}".strip()
                         pairs.extend((answer, clue, where) for answer in answers)
@@ -116,7 +145,7 @@ def import_puzzles(folder=PUZZLES, path=None, imported_path=None, include_unfini
     done = read_imported(imported_path)
     with _lock:
         rows = read(path)
-        have = {(r['answer'], r['clue']) for r in rows}
+        have = {(grid_form(r['answer']), r['clue']) for r in rows}
         imported, waiting = [], []
         for puzzle in puzzle_files(folder):
             if puzzle['name'] in done:
@@ -126,8 +155,8 @@ def import_puzzles(folder=PUZZLES, path=None, imported_path=None, include_unfini
                 continue
             added = 0
             for answer, clue, where in puzzle['pairs']:
-                if (answer, clue) not in have:
-                    have.add((answer, clue))
+                if (grid_form(answer), clue) not in have:
+                    have.add((grid_form(answer), clue))
                     rows.append({'answer': answer, 'clue': clue, 'source': 'puzzle', 'where': where})
                     added += 1
             imported.append((puzzle['name'], added))
@@ -170,8 +199,11 @@ def write(rows, path=PATH):
 
 
 def sorted_rows(rows):
-    """Rows in the file's order: by answer length, answer, clue."""
-    return sorted(rows, key=lambda r: (len(r['answer']), r['answer'], r['clue']))
+    """Rows in the file's order: by the grid form's length, grid form, answer, clue."""
+    def key(row):
+        grid = grid_form(row['answer'])
+        return len(grid), grid, row['answer'], row['clue']
+    return sorted(rows, key=key)
 
 
 # ----- Editing (used by the helper's /collection endpoint) -----
@@ -196,10 +228,22 @@ def clean_clue(clue):
 
 
 def clean_answer(answer):
-    answer = str(answer or '').replace(' ', '').strip().translate(FINALS)
-    if not re.match(r'^[א-ת]{2,12}$', answer):
-        raise EditError('התשובה צריכה להיות 2–12 אותיות עבריות')
-    return answer
+    """The written answer, tidied (see written_form)."""
+    written = written_form(answer)
+    if not written or len(grid_form(written)) > 12:
+        raise EditError("התשובה צריכה להיות 2–12 אותיות עבריות (מותר רווח, מקף, ' ו-\")")
+    return written
+
+
+def _taken(rows, answer, clue, skip=None):
+    """Is there a pair with this grid form and clue (other than rows[skip])?"""
+    grid = grid_form(answer)
+    return any(i != skip and r['clue'] == clue and grid_form(r['answer']) == grid
+               for i, r in enumerate(rows))
+
+
+def _find_row(rows, answer, clue):
+    return rows[_find(rows, answer, clue)]
 
 
 def _find(rows, answer, clue):
@@ -214,7 +258,7 @@ def _forget(row, skipped_path):
     (Puzzle rows need nothing: a puzzle is imported only once.)"""
     if row['source'] == 'wikipedia':
         from . import wikipedia
-        wikipedia.append_skipped([(row['answer'], 'deleted in the editor', row['where'])],
+        wikipedia.append_skipped([(grid_form(row['answer']), 'deleted in the editor', row['where'])],
                                  skipped_path or wikipedia.SKIPPED)
 
 
@@ -224,7 +268,7 @@ def add(answer, clue, path=None):
     path = path or PATH
     with _lock:
         rows = read(path)
-        if any(r['answer'] == answer and r['clue'] == clue for r in rows):
+        if _taken(rows, answer, clue):
             raise EditError('הצמד הזה כבר קיים באוסף')
         row = {'answer': answer, 'clue': clue, 'source': 'manual',
                'where': f'נוסף {datetime.date.today().isoformat()}'}
@@ -233,31 +277,57 @@ def add(answer, clue, path=None):
 
 
 def edit(answer, clue, new_answer, new_clue, path=None, skipped_path=None):
-    """Change a pair. Returns the changed row."""
+    """Change a pair. Returns (the changed row, how many other pairs were
+    respelled): a new spelling of the same answer (same grid form, same clue)
+    applies to all its pairs."""
     new_answer, new_clue = clean_answer(new_answer), clean_clue(new_clue)
     path = path or PATH
+    if new_clue == clue and new_answer != answer and grid_form(new_answer) == grid_form(answer):
+        _find(read(path), answer, clue)
+        changed = respell(answer, new_answer, path)
+        return {**_find_row(read(path), new_answer, clue)}, changed - 1
     with _lock:
         rows = read(path)
         i = _find(rows, answer, clue)
         row = dict(rows[i])
         if (new_answer, new_clue) == (answer, clue):
-            return row
-        if any(r['answer'] == new_answer and r['clue'] == new_clue for r in rows):
+            return row, 0
+        if _taken(rows, new_answer, new_clue, skip=i):
             raise EditError('הצמד הזה כבר קיים באוסף')
-        if new_answer != answer:
-            _forget(row, skipped_path)     # a Wikipedia word must not be picked again
+        if grid_form(new_answer) != grid_form(answer):
+            _forget(row, skipped_path)     # a Wikipedia word must not be picked again (a new spelling is fine)
         row['answer'], row['clue'] = new_answer, new_clue
         rows[i] = row
         write(sorted_rows(rows), path)
-    return row
+    return row, 0
+
+
+def respell(answer, new_answer, path=None):
+    """Write an answer differently in all its pairs ("קבונקי" → "קב ונקי"); the
+    grid form must stay the same. Returns the number of pairs changed."""
+    new_answer = clean_answer(new_answer)
+    if grid_form(new_answer) != grid_form(answer):
+        raise EditError('כתיב חדש צריך להיות אותן אותיות בתשבץ')
+    path = path or PATH
+    with _lock:
+        rows = read(path)
+        changed = 0
+        for row in rows:
+            if row['answer'] == answer:
+                row['answer'] = new_answer
+                changed += 1
+        if not changed:
+            raise EditError('התשובה לא נמצאה (אולי השתנתה בינתיים; רעננו את הדף)')
+        write(sorted_rows(rows), path)
+    return changed
 
 
 def delete(answer, clue, path=None, skipped_path=None):
-    """Delete a pair. Returns the number of pairs left for the answer."""
+    """Delete a pair. Returns the number of pairs left for the answer (by grid form)."""
     path = path or PATH
     with _lock:
         rows = read(path)
         row = rows.pop(_find(rows, answer, clue))
         _forget(row, skipped_path)
         write(rows, path)
-    return sum(1 for r in rows if r['answer'] == answer)
+    return sum(1 for r in rows if grid_form(r['answer']) == grid_form(answer))

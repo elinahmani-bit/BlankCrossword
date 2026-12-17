@@ -80,7 +80,7 @@ class TestRealFill(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.wl = F.WordList.from_answers(r['answer'] for r in C.read())
+        cls.wl = F.WordList.from_answers(C.grid_form(r['answer']) for r in C.read())
         cls.results, cls.times = [], []
         for seed in range(8):
             start = time.monotonic()

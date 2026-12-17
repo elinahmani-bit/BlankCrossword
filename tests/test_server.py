@@ -116,9 +116,10 @@ class TestServer(unittest.TestCase):
             server.gen_collection.PATH = os.path.join(tmp, 'collection.tsv')
             try:
                 server.gen_collection.write(rows, server.gen_collection.PATH)
-                word = rows[-1]['answer']
+                word = server.gen_collection.grid_form(rows[-1]['answer'])
                 self.assertIn(word, server.word_list())
-                server.gen_collection.write([r for r in rows if r['answer'] != word], server.gen_collection.PATH)
+                server.gen_collection.write([r for r in rows if server.gen_collection.grid_form(r['answer']) != word],
+                                            server.gen_collection.PATH)
                 os.utime(server.gen_collection.PATH, (1, 1))     # a different stamp, even within one second
                 self.assertNotIn(word, server.word_list())
             finally:
@@ -158,10 +159,11 @@ class TestServer(unittest.TestCase):
         import tempfile
         from generator import wikipedia
         C, B = server.gen_collection, server.blocklists
-        saved = (C.PATH, wikipedia.SKIPPED, B.UNWANTED)
+        R = server.gen_review
+        saved = (C.PATH, wikipedia.SKIPPED, B.UNWANTED, R.SUGGESTIONS, R.DISMISSED)
         with tempfile.TemporaryDirectory() as tmp:
-            C.PATH, wikipedia.SKIPPED, B.UNWANTED = (
-                os.path.join(tmp, n) for n in ('c.tsv', 'skipped.tsv', 'unwanted-words'))
+            C.PATH, wikipedia.SKIPPED, B.UNWANTED, R.SUGGESTIONS, R.DISMISSED = (
+                os.path.join(tmp, n) for n in ('c.tsv', 'skipped.tsv', 'unwanted-words', 's.tsv', 'd.tsv'))
             try:
                 C.write([{'answer': 'חבל', 'clue': 'אזור', 'source': 'puzzle', 'where': 'x'}], C.PATH)
                 status, data = self.post('/collection', {'action': 'list'})
@@ -170,15 +172,30 @@ class TestServer(unittest.TestCase):
                 self.assertEqual(data['unwanted'], [])
 
                 status, data = self.post('/collection', {'action': 'add', 'answer': 'שלום', 'clue': 'היפך מלחמה'})
-                self.assertEqual((status, data['row']['answer'], data['row']['source']), (200, 'שלומ', 'manual'))
-                self.assertIn('שלומ', server.word_list())                       # used by 🎲 at once
+                self.assertEqual((status, data['row']['answer'], data['row']['source']), (200, 'שלום', 'manual'))
+                self.assertIn('שלומ', server.word_list())                       # used by 🎲 at once (grid form)
                 self.assertEqual(self.post('/collection', {'action': 'add', 'answer': 'שלום', 'clue': 'היפך מלחמה'})[0], 409)
 
                 status, data = self.post('/collection', {'action': 'edit', 'answer': 'חבל', 'clue': 'אזור',
                                                          'new_answer': 'חבל', 'new_clue': 'מחוז'})
                 self.assertEqual((status, data['row']['clue'], data['row']['source']), (200, 'מחוז', 'puzzle'))
 
-                status, data = self.post('/collection', {'action': 'delete', 'answer': 'שלומ', 'clue': 'היפך מלחמה'})
+                # Spelling: respell all pairs of an answer; a suggestion is listed until applied or dismissed
+                C.add('קבונקי', 'מועט אבל משובח', C.PATH)
+                with open(server.gen_review.SUGGESTIONS, 'w', encoding='utf-8') as f:
+                    f.write('קבונקי\tקב ונקי\ttitle\n')
+                self.assertEqual(self.post('/collection', {'action': 'list'})[1]['suggestions'],
+                                 {'קבונקי': {'suggestion': 'קב ונקי', 'reason': server.gen_review.REASONS['title']}})
+                status, data = self.post('/collection', {'action': 'respell', 'answer': 'קבונקי', 'new_answer': 'קב ונקי'})
+                self.assertEqual((status, data), (200, {'changed': 1}))
+                self.assertEqual(self.post('/collection', {'action': 'list'})[1]['suggestions'], {})
+                self.assertIn('קבונקי', server.word_list())                     # the grid form is unchanged
+                self.assertEqual(self.post('/collection', {'action': 'respell', 'answer': 'קב ונקי',
+                                                           'new_answer': 'קב נקי'})[0], 409)   # other letters
+                self.assertEqual(self.post('/collection', {'action': 'dismiss', 'answer': 'חבל', 'suggestion': 'ח בל'})[0], 200)
+                self.assertEqual(server.gen_review.read_dismissed(), {('חבל', 'ח בל')})
+
+                status, data = self.post('/collection', {'action': 'delete', 'answer': 'שלום', 'clue': 'היפך מלחמה'})
                 self.assertEqual((status, data), (200, {'left': 0}))
                 self.assertNotIn('שלומ', server.word_list())
 
@@ -196,7 +213,7 @@ class TestServer(unittest.TestCase):
                 self.assertEqual(self.post('/collection', {'action': 'list'}, origin=None)[0], 403)
                 self.assertEqual(self.post('/collection', {'action': 'list'}, origin='null')[0], 403)
             finally:
-                C.PATH, wikipedia.SKIPPED, B.UNWANTED = saved
+                C.PATH, wikipedia.SKIPPED, B.UNWANTED, R.SUGGESTIONS, R.DISMISSED = saved
                 server._words = None
 
     def test_editor_page_served(self):

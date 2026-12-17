@@ -80,7 +80,7 @@ class TestParserRoundTrip(unittest.TestCase):
 
     def test_generated_puzzles(self):
         rows = collection.read()
-        wl, index = F.WordList.from_answers(r['answer'] for r in rows), C.clue_index(rows)
+        wl, index = F.WordList.from_answers(collection.grid_form(r['answer']) for r in rows), C.clue_index(rows)
         for seed in range(5):
             rng = random.Random(seed)
             pat, filled, _ = F.generate_filled(wl, rng)

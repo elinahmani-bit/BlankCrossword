@@ -38,10 +38,11 @@ def ordered_slots(filled):
 
 
 def clue_index(rows):
-    """{answer: [clue, ...]} from collection rows."""
+    """{answer as in the grid: [clue, ...]} from collection rows."""
+    from .collection import grid_form
     index = {}
     for row in rows:
-        clues = index.setdefault(row['answer'], [])
+        clues = index.setdefault(grid_form(row['answer']), [])
         if row['clue'] not in clues:
             clues.append(row['clue'])
     return index
@@ -82,7 +83,7 @@ if __name__ == '__main__':
     seed = int(sys.argv[1]) if len(sys.argv) > 1 else random.randrange(10 ** 6)
     rng = random.Random(seed)
     rows = collection.read()
-    pat, filled, _ = F.generate_filled(F.WordList.from_answers(r['answer'] for r in rows), rng)
+    pat, filled, _ = F.generate_filled(F.WordList.from_answers(collection.grid_form(r['answer']) for r in rows), rng)
     clues = pick_clues(filled, clue_index(rows), rng)
     for s in ordered_slots(clues):
         print(f'{line_label(s):>2} {with_final(filled[s]):12} {clues[s]}')

@@ -191,5 +191,5 @@ def read_source(path=SOURCE):
 
 def excluded(collection_rows, skipped_path=SKIPPED):
     """Answers never to pick: already collected, rejected before, or in the word lists."""
-    return ({r['answer'] for r in collection_rows} | {a.translate(FINALS) for a in read_skipped(skipped_path)}
+    return ({collection.grid_form(r['answer']) for r in collection_rows} | {a.translate(FINALS) for a in read_skipped(skipped_path)}
             | set(blocklists.read_all()))
