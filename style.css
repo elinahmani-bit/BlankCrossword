@@ -815,23 +815,28 @@ a.keys-btn {
   cursor: text;
 }
 
-/* A clue's answers for the collection (set with Ctrl+E), as a note after it */
+/* ✍️ after the active clue (the cursor's, or one clicked in the list): its
+   answers for the collection, like Ctrl+E. Hidden on the other clues. */
 .def-answers {
+  display: none;
   margin-inline-start: 4px;
-  padding: 0 5px;
+  padding: 0 3px;
   font: inherit;
   font-size: 12px;
-  font-weight: 400;
-  text-align: right;
-  color: #6d5b00;
-  background: #fff8c4;
-  border: 1px solid #f0e08a;
+  line-height: 1.2;
+  background: transparent;
+  border: 1px solid transparent;
   border-radius: 4px;
   cursor: pointer;
 }
 
+.def-clue.active + .def-answers {
+  display: inline;
+}
+
 .def-answers:hover {
-  border-color: #c9b44a;
+  border-color: #90caf9;
+  background: white;
 }
 
 .dialog-note {

@@ -1571,17 +1571,14 @@ function renderDefinitionsList() {
           c.title = 'לחיצה: בחירה לרמז · לחיצה כפולה: עריכה';
           clues.appendChild(c);
           if (puzzleExtras.solution) return; // generated puzzles aren't imported
-          // The answers set with Ctrl+E, as a note after the clue (click = edit)
-          const answers = clueAnswers.get(answersKey(kind, i, clue));
-          if (!answers) return;
-          const note = document.createElement('button');
-          note.type = 'button';
-          note.className = 'def-answers';
-          note.dataset.clue = String(k);
-          note.textContent = answers.join(' · ');
-          note.title = 'התשובות שייכנסו לאוסף במקום התשובה שבתשבץ (לחיצה או Ctrl+E: עריכה)';
-          clues.appendChild(note);
-        });
+          // ✍️ after the active clue: the same as Ctrl+E (hidden on the other clues, by CSS)
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'def-answers';
+          btn.dataset.clue = String(k);
+          btn.textContent = '✍️';
+          btn.title = 'תשובות לאוסף להגדרה זו (Ctrl+E)';
+          clues.appendChild(btn);        });
       }
       li.append(label, clues);
       ol.appendChild(li);
