@@ -53,7 +53,8 @@ def main():
         return claude_cli.run_claude(system, user, schema, model=args.model, timeout=600)
 
     accepted, rejected, cost = W.shorten(entries, run, W.examples_from(rows, rng=random.Random()), args.batch)
-    new_rows = [{'answer': e['title'], 'clue': clue,          # the title: the answer as written 'source': 'wikipedia', 'where': e['title']}
+    # The answer as written is the article's title (e['answer'] is its grid form)
+    new_rows = [{'answer': e['title'], 'clue': clue, 'source': 'wikipedia', 'where': e['title']}
                 for e, clue in accepted]
     collection.write(collection.sorted_rows(rows + new_rows))
     W.append_skipped([(e['answer'], reason, e['title']) for e, reason in rejected])
