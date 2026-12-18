@@ -92,9 +92,10 @@ Ctrl shortcuts go by the physical key, so they work on a Hebrew keyboard layout 
 - Powered by **Tesseract.js** (runs entirely in the browser, no server required).
 - Clicking **"🔍 חלץ טקסט"** captures the current tab (Screen Capture API), crops it to the source frame, and extracts Hebrew text (~5–15 seconds).
 - The frame is cross-origin, so its pixels can't be read directly — tab capture is the only way. The browser asks for permission on first use; the stream is kept open so later extractions don't re-prompt.
-- The captured image is upscaled to ~2 pixels per CSS pixel before OCR (no-op on 2× displays), which helps with small text when the newspaper is zoomed out.
+- Before OCR the captured image is upscaled to ~3 pixels per CSS pixel (which helps with small text when the newspaper is zoomed out), turned to grayscale with its contrast stretched, and given a white border; Tesseract uses its most accurate Hebrew model, `tessdata_best`. On a real issue this read 97.8% of the clues exactly, against 84.8% before (2×, color, the default `best_int` model).
+- **OCR lab** (`tools/ocr-lab/`): a separate page for comparing preprocessing, models and post-OCR correction on a screenshot of the definitions, against the corrected clues of a saved puzzle. Serve the project folder (`python3 -m http.server 8000 --bind 127.0.0.1`) and open http://127.0.0.1:8000/tools/ocr-lab/. The post-OCR correction it offers (dictionary + look-alike letters) made real results worse, so the app doesn't use it.
 - The extracted text appears in an **editable area** below, allowing manual correction of OCR errors.
-- Requires internet on first use to download Hebrew language data (~2MB, cached afterward).
+- Requires internet on first use to download the Hebrew model (3.7 MB, cached by the browser afterward).
 
 ### Definitions list
 

@@ -294,7 +294,18 @@ function updateModeIndicator() {
 // Instead we capture the current tab (Screen Capture API) and crop the
 // frame's region. The stream is kept open so later extractions don't re-prompt.
 let captureStream = null;
-const OCR_TARGET_SCALE = 2; // captured pixels per CSS pixel fed to OCR
+// Captured pixels per CSS pixel fed to OCR. 3 (with grayscale + contrast, and
+// the tessdata_best model below) read the most clues right in the OCR lab
+// (tools/ocr-lab): 97.8% exact, against 84.8% with 2, color and best_int.
+const OCR_TARGET_SCALE = 3;
+const OCR_PAD = 20; // white border around the text, in pixels
+// Tesseract's most accurate Hebrew model (3.7 MB, downloaded once and kept by
+// the browser), instead of Tesseract.js's default (best_int)
+const OCR_MODEL = {
+  langPath: 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main',
+  gzip: false,
+  cachePath: 'tessdata_best',
+};
 
 async function getCaptureStream() {
   if (captureStream && captureStream.getVideoTracks().some(t => t.readyState === 'live')) {
@@ -334,9 +345,9 @@ async function captureSourceFrame() {
   const w = frame.clientWidth * scaleX;
   const h = frame.clientHeight * scaleY;
 
-  // Upscale so the image has ~2 pixels per CSS pixel: Tesseract misreads
+  // Upscale so the image has ~3 pixels per CSS pixel: Tesseract misreads
   // small text, e.g. when the newspaper is zoomed out to fit a narrow column.
-  const upscale = Math.min(3, Math.max(1, OCR_TARGET_SCALE / scaleX));
+  const upscale = Math.min(4, Math.max(1, OCR_TARGET_SCALE / scaleX));
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(w * upscale);
@@ -348,7 +359,51 @@ async function captureSourceFrame() {
 
   video.pause();
   video.srcObject = null;
-  return canvas;
+  return prepareForOcr(canvas);
+}
+
+// Grayscale, contrast stretched (the darkest 1% black, the lightest 1%
+// white; light text on dark is inverted), with a white border
+function prepareForOcr(canvas) {
+  const { width: w, height: h } = canvas;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const image = ctx.getImageData(0, 0, w, h);
+  const px = image.data;
+  const gray = new Float32Array(w * h);
+  let sum = 0;
+  for (let i = 0; i < gray.length; i++) {
+    gray[i] = 0.299 * px[4 * i] + 0.587 * px[4 * i + 1] + 0.114 * px[4 * i + 2];
+    sum += gray[i];
+  }
+  if (sum / gray.length < 128) gray.forEach((v, i) => { gray[i] = 255 - v; });
+  const hist = new Uint32Array(256);
+  gray.forEach((v) => { hist[Math.min(255, v | 0)]++; });
+  const at = (q) => {
+    let n = 0;
+    for (let i = 0; i < 256; i++) {
+      n += hist[i];
+      if (n >= q * gray.length) return i;
+    }
+    return 255;
+  };
+  const lo = at(0.01);
+  const hi = at(0.99);
+  const range = hi > lo ? hi - lo : 255;
+  for (let i = 0; i < gray.length; i++) {
+    const v = Math.max(0, Math.min(255, ((gray[i] - (hi > lo ? lo : 0)) * 255) / range));
+    px[4 * i] = px[4 * i + 1] = px[4 * i + 2] = v;
+    px[4 * i + 3] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+
+  const out = document.createElement('canvas');
+  out.width = w + 2 * OCR_PAD;
+  out.height = h + 2 * OCR_PAD;
+  const octx = out.getContext('2d');
+  octx.fillStyle = '#fff';
+  octx.fillRect(0, 0, out.width, out.height);
+  octx.drawImage(canvas, OCR_PAD, OCR_PAD);
+  return out;
 }
 
 // ===== OCR with Tesseract.js =====
@@ -364,6 +419,7 @@ function setupOCR() {
     try {
       const canvas = await captureSourceFrame();
       const result = await Tesseract.recognize(canvas, 'heb', {
+        ...OCR_MODEL,
         logger: (info) => {
           if (info.status === 'recognizing text') {
             const pct = Math.round(info.progress * 100);

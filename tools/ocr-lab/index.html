@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>מעבדת OCR</title>
+  <!-- An isolated test bench for OCR improvements: the app doesn't use this page.
+       Serve the project folder and open it:
+         python3 -m http.server 8000 --bind 127.0.0.1     (in the project folder)
+         http://127.0.0.1:8000/tools/ocr-lab/ -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script src="../../definitions.js"></script>
+  <style>
+    :root { --line: #dde1e7; --muted: #6b7785; --blue: #2563eb; --green: #15803d; --red: #dc2626; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; background: #f6f7f9; color: #1f2933; font-size: 15px; }
+    header { background: #fff; border-bottom: 1px solid var(--line); padding: 12px 20px; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    header p { margin: 0; color: var(--muted); font-size: 13px; }
+    main { max-width: 1300px; margin: 0 auto; padding: 14px 20px 40px; display: grid; gap: 12px; }
+    .panel { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+    .panel h2 { font-size: 15px; margin: 0 0 8px; color: var(--muted); }
+    .row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+    label { display: inline-flex; align-items: center; gap: 5px; }
+    button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 5px 12px; }
+    button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+    button:disabled { opacity: .5; cursor: default; }
+    #drop { border: 2px dashed var(--line); border-radius: 8px; padding: 14px; text-align: center; color: var(--muted); }
+    #drop.over { border-color: var(--blue); background: #eef4ff; }
+    #preview { max-width: 100%; max-height: 260px; display: block; margin: 8px auto 0; border: 1px solid var(--line); }
+    .note { color: var(--muted); font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+    th { color: var(--muted); font-weight: 600; background: #eef1f5; }
+    tbody tr { cursor: pointer; } tbody tr:hover td { background: #fafbfd; } tbody tr.sel td { background: #e3f2fd; }
+    td.best { color: var(--green); font-weight: 700; }
+    #status { color: var(--muted); min-height: 20px; }
+    #detail img { max-width: 100%; max-height: 420px; border: 1px solid var(--line); display: block; margin-bottom: 10px; }
+    .cmp { display: grid; grid-template-columns: 3em 1fr 1fr; gap: 2px 10px; font-size: 14px; }
+    .cmp .h { color: var(--muted); font-weight: 600; }
+    .cmp .bad { background: #fff5f5; }
+    del { background: #fecaca; text-decoration: none; } ins { background: #bbf7d0; text-decoration: none; }
+    .fix { background: #fff8c4; }
+    pre { white-space: pre-wrap; font: inherit; margin: 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🔬 מעבדת OCR</h1>
+    <p>השוואת עיבוד מקדים של התמונה, מודלים של Tesseract ותיקון אחרי ה-OCR, מול הגדרות שכבר תוקנו. הדף נפרד מהאפליקציה ואינו משנה דבר.</p>
+  </header>
+  <main>
+    <section class="panel">
+      <h2>1. תמונה</h2>
+      <div id="drop">הדביקו צילום מסך של ההגדרות (Ctrl+V), גררו לכאן קובץ, או <input type="file" id="image-file" accept="image/*"></div>
+      <img id="preview" hidden alt="">
+      <p class="note">צילום של אזור ההגדרות בעיתון, באותו זום כמו באפליקציה (למשל בכלי צילום המסך של המערכת, בחירת אזור, ואז Ctrl+V כאן).</p>
+    </section>
+
+    <section class="panel">
+      <h2>2. הגדרות נכונות (להשוואה)</h2>
+      <div class="row">
+        <label>תשבץ שמור (JSON) <input type="file" id="ref-file" accept=".json"></label>
+        <button id="synthetic" type="button" title="ליצירת תמונה מלאכותית מההגדרות, לבדיקת המעבדה עצמה כשאין צילום">יצירת תמונה מההגדרות</button>
+        <span id="ref-info" class="note">ההגדרות של תשבץ שפתרתם ותיקנתם, לאותו גיליון שבתמונה</span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>3. מה לבדוק</h2>
+      <div class="row" id="presets"></div>
+      <div class="row" style="margin-top:8px">
+        <b>מודל:</b>
+        <label><input type="checkbox" name="model" value="default" checked> ברירת המחדל (כמו באפליקציה: best_int)</label>
+        <label><input type="checkbox" name="model" value="best" checked> tessdata_best (3.7MB)</label>
+        <label><input type="checkbox" name="model" value="fast"> tessdata_fast (1MB)</label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label><b>פריסה (PSM):</b> <select id="psm">
+          <option value="3">3: אוטומטית (כמו באפליקציה)</option>
+          <option value="4">4: עמודה אחת</option>
+          <option value="6">6: גוש טקסט אחד</option>
+        </select></label>
+        <label><input type="checkbox" id="postfix" checked> גם עם תיקון אחרי ה-OCR (מילון + אותיות דומות)</label>
+        <button id="run" class="primary" type="button" disabled>▶ הרצה</button>
+        <span id="status"></span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>תוצאות</h2>
+      <p class="note">הגדרות מדויקות = אחוז ההגדרות שיצאו בדיוק כמו הנכונות (מה שנשאר לתקן ביד). שגיאת תווים = עריכות לכל 100 תווים בהגדרות. תוויות = שורות ועמודות שזוהו (מתוך 24). לחיצה על שורה מציגה פרטים.</p>
+      <table>
+        <thead><tr><th>עיבוד</th><th>מודל</th><th>תיקון</th><th>הגדרות מדויקות</th><th>שגיאת תווים</th><th>תוויות</th><th>זמן</th></tr></thead>
+        <tbody id="results"></tbody>
+      </table>
+    </section>
+
+    <section class="panel" id="detail" hidden></section>
+  </main>
+  <script src="lab.js"></script>
+</body>
+</html>
