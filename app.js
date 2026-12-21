@@ -430,6 +430,7 @@ function setupOCR() {
 
       // Show extracted text
       extractedText.textContent = result.data.text;
+      endGeneratedPuzzle();   // definitions from the newspaper: a newspaper puzzle now
       updateDefinitions('list');
     } catch (err) {
       console.error('OCR error:', err);
@@ -1122,6 +1123,16 @@ function setupAnswers() {
 // with a newspaper puzzle. The solution is kept and saved with the puzzle.
 const GENERATE_URL = 'http://127.0.0.1:8765/generate'; // same helper as HINT_URL
 let puzzleExtras = {}; // { solution, generated: { seed, date } } of a generated puzzle
+
+// New definitions from the newspaper replace a generated puzzle's: forget its
+// solution, so it isn't saved with the new puzzle (which would then count as
+// generated and never be imported into the collection)
+function endGeneratedPuzzle() {
+  if (!puzzleExtras.solution) return;
+  puzzleExtras = {};
+  updateSolveButtons();
+  if (/^generated-/.test(getLastName() || '')) setLastName(todayName());
+}
 
 function validSolution(rows) {
   return Array.isArray(rows) && rows.length === ROWS
