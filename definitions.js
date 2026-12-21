@@ -22,7 +22,24 @@ const OCR_LETTER_CONFUSIONS = {
 };
 
 const HEADER_RE = /(?:^|\s)(אופקי|מאוזן)\s*[:;.,]?/;
-const VERT_HEADER_RE = /(?:^|\s)(אנ[כבנ]י|מאונך)\s*[:;.,]?/;
+const VERT_HEADER_RE = /(?:^|\s)(אנ[כבנ]י|מאונך)\s*[:;.,]?/g;
+
+// The vertical section's header. The word can also appear inside a clue
+// ("מתקן הסעה אנכי"), so the best match wins: one with a colon, followed by
+// the first label ("1."); among equals, the first.
+function findVerticalHeader(text) {
+  let best = null;
+  let bestScore = -1;
+  for (const m of text.matchAll(VERT_HEADER_RE)) {
+    const after = text.slice(m.index + m[0].length);
+    const score = (/:\s*$/.test(m[0]) ? 2 : 0) + (/^\s*1\s?[.,:]/.test(after) ? 1 : 0);
+    if (score > bestScore) {
+      best = m;
+      bestScore = score;
+    }
+  }
+  return best;
+}
 
 function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -178,7 +195,7 @@ function parseDefinitions(rawText) {
   let horizontal = text;
   let vertical = '';
   let vertBase = 0;
-  const v = VERT_HEADER_RE.exec(text);
+  const v = findVerticalHeader(text);
   if (v) {
     horizontal = text.slice(0, v.index);
     vertBase = v.index + v[0].length;

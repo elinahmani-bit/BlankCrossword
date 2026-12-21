@@ -15,11 +15,14 @@ PUZZLES = os.path.expanduser('~/Insync/Crosswords')
 
 
 def newspaper_patterns():
-    """Black-cell patterns of the completed puzzles in the crosswords folder."""
+    """Black-cell patterns of the completed newspaper puzzles in the crosswords folder."""
     result = []
     for path in sorted(glob.glob(os.path.join(PUZZLES, '*.json'))):
         with open(path, encoding='utf-8') as f:
-            grid = json.load(f).get('grid', [])
+            data = json.load(f)
+        grid = data.get('grid', [])
+        if 'solution' in data or 'generated' in data:     # made by 🎲, not the newspaper
+            continue
         if grid and isinstance(grid[0], str) and not any('_' in row for row in grid):
             result.append((os.path.basename(path), P.from_strings(grid)))
     return result

@@ -27,6 +27,10 @@ NEWSPAPER_LIMITS = {
     'two_letter': (0, 10),       # 2-letter words
     'long': (0, 6),              # words of 7+ letters
     'max_len': 10,               # longest word
+    # Words with fewer than half their letters crossed by another word: such
+    # a word is hard to pin down (ג?ז or ר?פ with only the middle א crossed).
+    # The newspaper has 4 in 2,340 words (5-letter words with 2 crossed).
+    'undercrossed': (0, 0),
 }
 
 
@@ -98,6 +102,7 @@ def stats(pattern):
     lengths = [s.length for s in slots(pattern)]
     words_per_line = [sum(1 for _, n in line_runs(line) if n >= 2) for line in lines]
     black_per_line = [sum(line) for line in lines]
+    crossed = _crossed_cells(pattern)
     return {
         'black': sum(black_per_line[:size]),
         'words': len(lengths),
@@ -107,14 +112,24 @@ def stats(pattern):
         'long': sum(1 for n in lengths if n >= 7),
         'max_len': max(lengths, default=0),
         'lengths': sorted(lengths),
+        'undercrossed': sum(1 for s in slots(pattern) if 2 * sum(c in crossed for c in s.cells) < s.length),
     }
+
+
+def _crossed_cells(pattern):
+    """Cells in two words (a row word and a column word)."""
+    seen, crossed = set(), set()
+    for s in slots(pattern):
+        for cell in s.cells:
+            (crossed if cell in seen else seen).add(cell)
+    return crossed
 
 
 def limit_problems(pattern, limits=NEWSPAPER_LIMITS):
     """List of ways the pattern's shape is outside the limits, empty when it fits."""
     s = stats(pattern)
     problems = []
-    for key in ('black', 'words', 'two_letter', 'long'):
+    for key in ('black', 'words', 'two_letter', 'long', 'undercrossed'):
         low, high = limits[key]
         if not low <= s[key] <= high:
             problems.append(f'{key} {s[key]} not in {low}-{high}')
