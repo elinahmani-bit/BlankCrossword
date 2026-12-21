@@ -53,6 +53,8 @@
     .tag.puzzle { background: #dbeafe; color: #1e40af; } .tag.wikipedia { background: #fef3c7; color: #92400e; }
     .tag.manual { background: #dcfce7; color: #166534; }
     .tag.off { background: #fee2e2; color: #991b1b; margin-inline-start: 4px; }
+    #back[hidden] { display: none; }
+    tbody tr.flash td { background: #fef3c7; transition: background 0.3s; }
     #more { display: block; margin: 12px auto; } #more[hidden] { display: none; }
     .hint { color: var(--muted); font-size: 13px; }
     .suggestion { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: 8px; padding: 1px 2px 1px 6px;
@@ -74,7 +76,8 @@
       <label class="grow">תשובות <input id="new-answer" placeholder="כפי שנכתבות, מופרדות בפסיק: גאז, ראפ" title="כפי שהתשובה נכתבת: אותיות סופיות, ובמקום הצורך רווח, מקף, גרש או גרשיים (ג'מייקה, צה&quot;ל). כמה תשובות לאותה הגדרה: מפרידים בפסיק"></label>
       <label class="grow">הגדרה <input id="new-clue" placeholder="ההגדרה, כמו בעיתון"></label>
       <button type="submit" class="primary">➕ הוסף</button>
-      <span class="hint">כמה תשובות לאותה הגדרה: מפרידים בפסיק · לחיצה כפולה על שורה בטבלה מעתיקה אותה לכאן, ואז מוסיפים תשובות או משנים את ההגדרה</span>
+      <button type="button" id="back" hidden title="חזרה לרשימה כפי שהייתה, לשורה שעליה לחצתם פעמיים">↩ חזרה לשורה</button>
+      <span class="hint">כמה תשובות לאותה הגדרה: מפרידים בפסיק · לחיצה כפולה על שורה בטבלה מעתיקה אותה לכאן, ואז מוסיפים תשובות או משנים את ההגדרה; ↩ מחזיר לשורה</span>
     </form>
 
     <div class="panel" id="filters">
@@ -110,6 +113,6 @@
     </table>
     <button id="more" hidden>הצג עוד</button>
   </main>
-  <script src="collection.js?v=b274a692"></script>
+  <script src="collection.js?v=68ad6bfd"></script>
 </body>
 </html>

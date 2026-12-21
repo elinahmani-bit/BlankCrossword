@@ -153,9 +153,13 @@ function rowView(r) {
 // Double click on a row: its clue, and all the answers it has, go to the add
 // form, to add more answers to the clue (or the same answers to a new clue)
 let copiedFrom = null;   // the row last copied to the add form
+let backTo = null;       // the list as it was then: { row, filters, shown, scroll }
+const FILTERS = ['q', 'pattern', 'len', 'source', 'state', 'sort'];
 
 function copyToAddForm(r) {
   copiedFrom = r;
+  backTo = { row: r, filters: FILTERS.map((id) => $(id).value), shown, scroll: window.scrollY };
+  $('back').hidden = false;
   window.getSelection()?.removeAllRanges();
   const answers = rows.filter((x) => x.clue === r.clue).map((x) => x.answer);
   $('new-answer').value = `${[...new Set(answers)].join(', ')}, `;
@@ -166,6 +170,25 @@ function copyToAddForm(r) {
   input.setSelectionRange(input.value.length, input.value.length);
   setStatus(answers.length > 1 ? `הועתקו ${answers.length} תשובות להגדרה; הוסיפו תשובה אחרי הפסיק, או שנו את ההגדרה`
     : 'הועתק לטופס; הוסיפו תשובה אחרי הפסיק, או שנו את ההגדרה', 'info');
+}
+
+// ↩: the list as it was when the row was double-clicked, scrolled to that row
+function goBack() {
+  if (!backTo) return;
+  const { row, filters, scroll } = backTo;
+  FILTERS.forEach((id, i) => { $(id).value = filters[i]; });
+  shown = backTo.shown;
+  backTo = null;
+  $('back').hidden = true;
+  setStatus('');
+  const at = filtered().indexOf(row);
+  if (at >= shown) shown = Math.ceil((at + 1) / PAGE) * PAGE;
+  render();
+  const tr = at >= 0 ? $('rows').children[at] : null;
+  if (!tr) { window.scrollTo(0, scroll); return; }
+  tr.scrollIntoView({ block: 'center' });
+  tr.classList.add('flash');
+  setTimeout(() => tr.classList.remove('flash'), 1600);
 }
 
 // A spelling suggestion: ✔ writes the answer that way in all its pairs, ✖ dismisses it for good
@@ -303,6 +326,7 @@ function setup() {
   for (let n = 2; n <= 12; n++) $('len').append(new Option(String(n), String(n)));
   ['q', 'pattern'].forEach((id) => $(id).addEventListener('input', () => { shown = PAGE; setStatus(''); render(); }));
   ['len', 'source', 'state', 'sort'].forEach((id) => $(id).addEventListener('change', () => { shown = PAGE; setStatus(''); render(); }));
+  $('back').addEventListener('click', goBack);
   $('more').addEventListener('click', () => { shown += PAGE; render(); });
   $('add-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -316,6 +340,7 @@ function setup() {
       const newClue = copiedFrom && added[0].clue !== copiedFrom.clue;
       const answer = added.find((x) => gridForm(x.answer) === gridForm(copiedFrom?.answer || ''))?.answer || added[0].answer;
       $('q').value = newClue ? answer : added[0].clue;
+      ['pattern', 'len', 'source', 'state'].forEach((id) => { $(id).value = ''; });   // nothing hides the new pairs
       copiedFrom = null;
       render();
       setStatus(`נוסף: ${added.map((x) => x.answer).join(', ')} — ${added[0].clue}`
