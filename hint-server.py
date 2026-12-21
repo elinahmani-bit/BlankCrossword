@@ -428,7 +428,9 @@ class Handler(BaseHTTPRequestHandler):
                                  'blocked': sorted(blocklists.read(blocklists.BLOCKED)[0])}, origin)
                 return
             if action == 'add':
-                result = {'row': C.add(text['answer'], text['clue'])}
+                # Several answers to one clue, separated by commas
+                added, existing = C.add_many(text['answer'], text['clue'])
+                result = {'rows': added, 'existing': existing}
             elif action == 'edit':
                 row, respelled = C.edit(text['answer'], text['clue'], text['new_answer'], text['new_clue'])
                 result = {'row': row, 'respelled': respelled}

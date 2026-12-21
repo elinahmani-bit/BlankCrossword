@@ -120,6 +120,11 @@ function rowView(r) {
   const off = offState(r.answer);
   if (off) tr.className = 'excluded';
   if (editing === r) return rowEditor(r, tr);
+  tr.title = 'לחיצה כפולה: העתקה לטופס ההוספה';
+  tr.addEventListener('dblclick', (e) => {
+    if (e.target.closest('button')) return;
+    copyToAddForm(r);
+  });
   const answerCell = cell(tr, 'answer', r.answer);
   if (suggestions[r.answer]) answerCell.append(suggestionChip(r.answer));
   cell(tr, 'len', String(gridForm(r.answer).length));
@@ -143,6 +148,21 @@ function rowView(r) {
   if (off === 'unwanted') actions.append(button('✅', 'להשתמש שוב בתשובה', () => setUnwanted(r.answer, false)));
   else if (!off) actions.append(button('🚫', 'לא להשתמש בתשובה בתשבצים חדשים (כל ההגדרות שלה)', () => setUnwanted(r.answer, true)));
   return tr;
+}
+
+// Double click on a row: its clue, and all the answers it has, go to the add
+// form, to add more answers to the clue (or the same answers to a new clue)
+function copyToAddForm(r) {
+  window.getSelection()?.removeAllRanges();
+  const answers = rows.filter((x) => x.clue === r.clue).map((x) => x.answer);
+  $('new-answer').value = `${[...new Set(answers)].join(', ')}, `;
+  $('new-clue').value = r.clue;
+  $('add-form').scrollIntoView({ block: 'nearest' });
+  const input = $('new-answer');
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+  setStatus(answers.length > 1 ? `הועתקו ${answers.length} תשובות להגדרה; הוסיפו תשובה אחרי הפסיק, או שנו את ההגדרה`
+    : 'הועתק לטופס; הוסיפו תשובה אחרי הפסיק, או שנו את ההגדרה', 'info');
 }
 
 // A spelling suggestion: ✔ writes the answer that way in all its pairs, ✖ dismisses it for good
@@ -268,11 +288,15 @@ function render() {
 }
 
 function setup() {
-  // The column titles stay visible under the page header while scrolling
-  const fitHeader = () => document.documentElement.style.setProperty(
-    '--header-h', `${document.querySelector('header').offsetHeight}px`);
-  fitHeader();
-  window.addEventListener('resize', fitHeader);
+  // The add form and filters stay under the page header, and the column
+  // titles under them, while scrolling; their heights change as they wrap
+  const fit = () => {
+    const css = document.documentElement.style;
+    css.setProperty('--header-h', `${document.querySelector('header').offsetHeight}px`);
+    css.setProperty('--controls-h', `${$('controls').offsetHeight}px`);
+  };
+  new ResizeObserver(fit).observe(document.querySelector('header'));
+  new ResizeObserver(fit).observe($('controls'));
   for (let n = 2; n <= 12; n++) $('len').append(new Option(String(n), String(n)));
   ['q', 'pattern'].forEach((id) => $(id).addEventListener('input', () => { shown = PAGE; setStatus(''); render(); }));
   ['len', 'source', 'state', 'sort'].forEach((id) => $(id).addEventListener('change', () => { shown = PAGE; setStatus(''); render(); }));
@@ -280,13 +304,14 @@ function setup() {
   $('add-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      const { row } = await api({ action: 'add', answer: $('new-answer').value, clue: $('new-clue').value });
-      rows.push(row);
+      const { rows: added, existing } = await api({ action: 'add', answer: $('new-answer').value, clue: $('new-clue').value });
+      rows.push(...added);
       $('new-answer').value = '';
       $('new-clue').value = '';
-      $('q').value = row.answer;   // show the new pair
+      $('q').value = added[0].clue;   // show the clue with all its answers
       render();
-      setStatus(`נוסף: ${row.answer} — ${row.clue}`, 'ok');
+      setStatus(`נוסף: ${added.map((x) => x.answer).join(', ')} — ${added[0].clue}`
+        + (existing.length ? ` (${existing.length === 1 ? `${existing[0]} כבר הייתה` : `${existing.length} כבר היו`} באוסף)` : ''), 'ok');
       $('new-answer').focus();
     } catch (err) {
       setStatus(err.message, 'error');

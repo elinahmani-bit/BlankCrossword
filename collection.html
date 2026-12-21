@@ -14,7 +14,7 @@
     h1 { font-size: 20px; margin: 0; }
     #stats { color: var(--muted); }
     header a { margin-inline-start: auto; color: var(--blue); text-decoration: none; }
-    main { max-width: 1200px; margin: 0 auto; padding: 16px 20px 40px; }
+    main { max-width: 1200px; margin: 0 auto; padding: 0 20px 40px; }
     .panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
              display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-bottom: 12px; }
     .panel h2 { font-size: 15px; margin: 0; width: 100%; color: var(--muted); font-weight: 600; }
@@ -22,7 +22,9 @@
     input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--text); }
     input:focus, select:focus { outline: 2px solid #bfd3fb; border-color: var(--blue); }
     #q { width: 220px; } #pattern { width: 130px; letter-spacing: 2px; }
-    #new-answer { width: 150px; } #new-clue { width: 360px; }
+    #add-form label.grow { flex: 1 1 280px; } #add-form label.grow input { flex: 1; min-width: 0; }
+    #add-form .hint { width: 100%; }
+    tbody tr { cursor: default; }
     button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 5px 10px; }
     button:hover { background: #eef2f7; }
     button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
@@ -32,7 +34,13 @@
     #status.error { color: var(--red); } #status.ok { color: var(--green); }
     table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); }
     th, td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: middle; }
-    th { background: #eef1f5; font-weight: 600; color: var(--muted); position: sticky; top: var(--header-h, 0px); z-index: 1; }
+    /* The add form, the filters and the status stay under the page header while scrolling */
+    #controls { position: sticky; top: var(--header-h, 0px); z-index: 2; background: var(--bg); padding: 16px 20px 0;
+                margin: 0 -20px; }
+    th { background: #eef1f5; font-weight: 600; color: var(--muted); position: sticky;
+         top: calc(var(--header-h, 0px) + var(--controls-h, 0px)); z-index: 1; }
+    /* On a short window they would hide the table: then they scroll away */
+    @media (max-height: 640px) { #controls { position: static; } th { top: var(--header-h, 0px); } }
     tr:hover td { background: #fafbfd; }
     td.answer { font-weight: 700; font-size: 17px; white-space: nowrap; }
     td.len, td.where { color: var(--muted); white-space: nowrap; }
@@ -45,7 +53,7 @@
     .tag.puzzle { background: #dbeafe; color: #1e40af; } .tag.wikipedia { background: #fef3c7; color: #92400e; }
     .tag.manual { background: #dcfce7; color: #166534; }
     .tag.off { background: #fee2e2; color: #991b1b; margin-inline-start: 4px; }
-    #more { display: block; margin: 12px auto; }
+    #more { display: block; margin: 12px auto; } #more[hidden] { display: none; }
     .hint { color: var(--muted); font-size: 13px; }
     .suggestion { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: 8px; padding: 1px 2px 1px 6px;
                   font-size: 13px; font-weight: 400; color: #6d5b00; background: #fff8c4; border: 1px solid #f0e08a; border-radius: 6px; }
@@ -60,11 +68,13 @@
     <a href="index.html">→ חזרה לתשבץ</a>
   </header>
   <main>
+    <div id="controls">
     <form class="panel" id="add-form" autocomplete="off">
       <h2>הוספה</h2>
-      <label>תשובה <input id="new-answer" placeholder="כפי שנכתבת: קב ונקי" title="כפי שהתשובה נכתבת: אותיות סופיות, ובמקום הצורך רווח, מקף, גרש או גרשיים (ג'מייקה, צה&quot;ל)"></label>
-      <label>הגדרה <input id="new-clue" placeholder="ההגדרה, כמו בעיתון"></label>
+      <label class="grow">תשובות <input id="new-answer" placeholder="כפי שנכתבות, מופרדות בפסיק: גאז, ראפ" title="כפי שהתשובה נכתבת: אותיות סופיות, ובמקום הצורך רווח, מקף, גרש או גרשיים (ג'מייקה, צה&quot;ל). כמה תשובות לאותה הגדרה: מפרידים בפסיק"></label>
+      <label class="grow">הגדרה <input id="new-clue" placeholder="ההגדרה, כמו בעיתון"></label>
       <button type="submit" class="primary">➕ הוסף</button>
+      <span class="hint">כמה תשובות לאותה הגדרה: מפרידים בפסיק · לחיצה כפולה על שורה בטבלה מעתיקה אותה לכאן, ואז מוסיפים תשובות או משנים את ההגדרה</span>
     </form>
 
     <div class="panel" id="filters">
@@ -93,12 +103,13 @@
     </div>
 
     <div id="status" role="status" aria-live="polite"></div>
+    </div>
     <table>
       <thead><tr><th>תשובה</th><th>אותיות</th><th>הגדרה</th><th>מקור</th><th>מאיפה</th><th></th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
     <button id="more" hidden>הצג עוד</button>
   </main>
-  <script src="collection.js?v=ee2365b7"></script>
+  <script src="collection.js?v=8a16ea1e"></script>
 </body>
 </html>

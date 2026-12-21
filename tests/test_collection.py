@@ -146,6 +146,23 @@ class TestEditing(unittest.TestCase):
             with self.assertRaises(C.EditError, msg=(answer, clue)):
                 C.add(answer, clue, self.path)
 
+    def test_add_many(self):
+        added, existing = C.add_many('גאז,  בלוז , גאז,', 'סוג מוזיקה', self.path)
+        self.assertEqual([r['answer'] for r in added], ['גאז', 'בלוז'])
+        self.assertEqual(existing, [])
+        self.assertIn(('בלוז', 'סוג מוזיקה', 'manual'), self.pairs())
+        # Already there: skipped and reported; the new one is added
+        added, existing = C.add_many('בלוז, רוק', 'סוג מוזיקה', self.path)
+        self.assertEqual(([r['answer'] for r in added], existing), (['רוק'], ['בלוז']))
+        with self.assertRaises(C.EditError):
+            C.add_many('גאז, בלוז', 'סוג מוזיקה', self.path)      # all there
+        before = self.pairs()
+        with self.assertRaises(C.EditError):
+            C.add_many('סול, x', 'סוג מוזיקה', self.path)          # one invalid: nothing added
+        with self.assertRaises(C.EditError):
+            C.add_many(' , ', 'סוג מוזיקה', self.path)
+        self.assertEqual(self.pairs(), before)
+
     def test_edit(self):
         row, respelled = C.edit('חבל', 'אזור', 'חבל', 'מחוז', **self.kw)
         self.assertEqual((row['clue'], row['source'], row['where'], respelled), ('מחוז', 'puzzle', '2025-01-03 א', 0))

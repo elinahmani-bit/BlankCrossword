@@ -264,16 +264,35 @@ def _forget(row, skipped_path):
 
 def add(answer, clue, path=None):
     """Add a new pair (source 'manual'). Returns the new row."""
-    answer, clue = clean_answer(answer), clean_clue(clue)
+    added, _ = add_many(answer, clue, path)
+    return added[0]
+
+
+def add_many(answers, clue, path=None):
+    """Add one clue with several answers, separated by commas ("גאז, ראפ").
+    Answers already paired with the clue are skipped. Returns (the new rows,
+    the answers that were already there); raises EditError if an answer is
+    invalid (nothing is added then) or all of them were already there."""
+    clue = clean_clue(clue)
+    written = []
+    for part in str(answers or '').split(','):
+        if part.strip():
+            answer = clean_answer(part)
+            if grid_form(answer) not in {grid_form(a) for a in written}:
+                written.append(answer)
+    if not written:
+        raise EditError('חסרה תשובה')
     path = path or PATH
     with _lock:
         rows = read(path)
-        if _taken(rows, answer, clue):
-            raise EditError('הצמד הזה כבר קיים באוסף')
-        row = {'answer': answer, 'clue': clue, 'source': 'manual',
-               'where': f'נוסף {datetime.date.today().isoformat()}'}
-        write(sorted_rows(rows + [row]), path)
-    return row
+        existing = [a for a in written if _taken(rows, a, clue)]
+        where = f'נוסף {datetime.date.today().isoformat()}'
+        added = [{'answer': a, 'clue': clue, 'source': 'manual', 'where': where}
+                 for a in written if a not in existing]
+        if not added:
+            raise EditError('הצמד הזה כבר קיים באוסף' if len(existing) == 1 else 'כל הצמדים האלה כבר קיימים באוסף')
+        write(sorted_rows(rows + added), path)
+    return added, existing
 
 
 def edit(answer, clue, new_answer, new_clue, path=None, skipped_path=None):

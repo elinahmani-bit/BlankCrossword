@@ -172,7 +172,9 @@ class TestServer(unittest.TestCase):
                 self.assertEqual(data['unwanted'], [])
 
                 status, data = self.post('/collection', {'action': 'add', 'answer': 'שלום', 'clue': 'היפך מלחמה'})
-                self.assertEqual((status, data['row']['answer'], data['row']['source']), (200, 'שלום', 'manual'))
+                self.assertEqual((status, data['rows'][0]['answer'], data['rows'][0]['source']), (200, 'שלום', 'manual'))
+                status, data = self.post('/collection', {'action': 'add', 'answer': 'שלום, שקט', 'clue': 'היפך מלחמה'})
+                self.assertEqual((status, [r['answer'] for r in data['rows']], data['existing']), (200, ['שקט'], ['שלום']))
                 self.assertIn('שלומ', server.word_list())                       # used by 🎲 at once (grid form)
                 self.assertEqual(self.post('/collection', {'action': 'add', 'answer': 'שלום', 'clue': 'היפך מלחמה'})[0], 409)
 
