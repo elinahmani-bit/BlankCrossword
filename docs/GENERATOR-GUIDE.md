@@ -93,6 +93,17 @@ The source is `Wikipedia/categories/all_categorized.csv`, built by your scripts 
 2. **Shorten:** Claude gets 50 entries per call, with 40 of your solved clues as style examples. It turns each definition into a short clue, or rejects the entry (the title of a work, a brand, a name, an obscure word). Code then rejects a clue that contains the answer (חצי → "מחצית"), is over 40 characters, or contains `/`.
 3. **Save:** accepted entries are added to the collection (`source=wikipedia`). Rejected ones go to `data/wikipedia-skipped.tsv` with the reason.
 
+The prompt tells Claude to base the clue on the definition, not on the word's meaning in another language, and to clue the whole meaning, not a kind or example of it. Both came from mistakes in generated puzzles: קלויסטר for מנזר (in Hebrew it's the walkway around a monastery's courtyard), and רעמה, בלורית for שיער.
+
+**Checking existing clues:**
+
+```bash
+python3 tools/check-wikipedia-clues.py         # the one-word Wikipedia clues (about $0.45 for 227)
+python3 tools/check-wikipedia-clues.py --all   # every Wikipedia clue
+```
+
+Claude checks each clue against its Wikipedia definition and writes the suspects, with the problem and a suggested clue, to `data/clue-check.tsv`. Nothing in the collection changes; fix what you agree with in the 📚 editor. The check catches clues that are too narrow, vague, or about a rare sense. It does not catch a loanword Claude itself misunderstands (it believes קלויסטר means מנזר, from the German *Kloster*), so those still need your eye.
+
 **How it remembers:** a word is never picked again if it's already in the collection, in `wikipedia-skipped.tsv`, or in either word list. So each run takes the next most common words.
 
 **Removing a Wikipedia entry:** delete it in the editor (📚), which also records it as skipped. (Deleting the line from the file by hand doesn't, so the next run would pick it again.)
@@ -199,6 +210,7 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | `NEWSPAPER_LIMITS['two_letter']` | 0–10 | 2-letter words |
 | `NEWSPAPER_LIMITS['long']` | 0–6 | Words of 7+ letters |
 | `NEWSPAPER_LIMITS['max_len']` | 10 | Longest word |
+| `NEWSPAPER_LIMITS['undercrossed']` | 0–0 | Words with fewer than half their letters crossed by another word (hard to pin down: only the middle of ג?ז is crossed, and ראפ fits too). The newspaper has 4 in 2,340 words |
 | `_cut_weight`: `- 6`, `0.15` | | How strongly runs over 6 letters get cut, and how strongly 2-letter pieces are avoided |
 
 ### Fill (`generator/fill.py`), applies after a helper restart

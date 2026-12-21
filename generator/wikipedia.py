@@ -45,6 +45,8 @@ SYSTEM_PROMPT = """You write clues for a Hebrew crossword in the style of the Is
 For each numbered entry you get an answer and its Wikipedia definition (the article's first sentence). Turn the definition into a crossword clue:
 - Short: 1-4 Hebrew words, at most 30 characters. Match the style of the example clues.
 - The clue must lead a solver to exactly this answer. Use the definition's meaning. If the article is about a rare sense but the word has a familiar everyday sense, clue the familiar sense.
+- Base the clue on the given definition, not on what the word means in another language. A one-word clue must be a Hebrew word that means the same thing; never a loanword whose meaning you know from English or another language (קלויסטר is a cloister walkway in Hebrew, not a monastery, so it is no clue for מנזר).
+- Clue the whole meaning, not a part, a kind or an example of it (not רעמה, בלורית for שיער).
 - Never use the answer itself, a word containing it, or a word of the same root.
 - No slashes, no niqqud, no quotation of the definition's long phrasing.
 
