@@ -152,7 +152,10 @@ function rowView(r) {
 
 // Double click on a row: its clue, and all the answers it has, go to the add
 // form, to add more answers to the clue (or the same answers to a new clue)
+let copiedFrom = null;   // the row last copied to the add form
+
 function copyToAddForm(r) {
+  copiedFrom = r;
   window.getSelection()?.removeAllRanges();
   const answers = rows.filter((x) => x.clue === r.clue).map((x) => x.answer);
   $('new-answer').value = `${[...new Set(answers)].join(', ')}, `;
@@ -308,7 +311,12 @@ function setup() {
       rows.push(...added);
       $('new-answer').value = '';
       $('new-clue').value = '';
-      $('q').value = added[0].clue;   // show the clue with all its answers
+      // Show the clue with all its answers; but a copied row given a new clue:
+      // its answer, with all its clues
+      const newClue = copiedFrom && added[0].clue !== copiedFrom.clue;
+      const answer = added.find((x) => gridForm(x.answer) === gridForm(copiedFrom?.answer || ''))?.answer || added[0].answer;
+      $('q').value = newClue ? answer : added[0].clue;
+      copiedFrom = null;
       render();
       setStatus(`נוסף: ${added.map((x) => x.answer).join(', ')} — ${added[0].clue}`
         + (existing.length ? ` (${existing.length === 1 ? `${existing[0]} כבר הייתה` : `${existing.length} כבר היו`} באוסף)` : ''), 'ok');
