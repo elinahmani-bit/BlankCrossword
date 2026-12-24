@@ -110,6 +110,19 @@ Claude checks each clue against its Wikipedia definition and writes the suspects
 
 The first run (2026-12-13) took 200 entries: 174 added, 26 skipped, $0.38. Claude clues the familiar meaning when the article is about a rare one (כדי → "על מנת", although the article is about an amora).
 
+### Picking from Wikidata (🧭 מועמדים)
+
+Wikidata has places, people and things with a Hebrew name and a short Hebrew description, which is already a clue ("בירת אלבניה", "סופר רוסי"). Many are obscure, so you pick them by hand, best known first:
+
+1. **Download (once, and whenever you want a fresh list):** `python3 tools/wikidata-download.py` (about 10 minutes; free, no AI). For 13 categories (countries, cities, rivers, mountains, islands, chemical elements, instruments, foods, writers, poets, composers, painters, scientists) it asks Wikidata's public query service for the items that have a Hebrew Wikipedia article and enough articles in other languages, with each item's *sitelinks* (the number of language editions with an article: London ~360, a small town ~20). It writes `data/wikidata-candidates.tsv`; your decisions are kept. `--only ערים,הרים` refreshes some categories and keeps the rest. A person is offered by surname (ויליאם שייקספיר → שייקספיר), with the full name shown under it.
+   - It replaces `Wikidata/Wikidata.py`, which asked for items that are directly an "instance of" the category. That misses most of them (Paris is a "capital", a kind of city), finds no people at all (a writer is an instance of "human" with the occupation writer), and kept an arbitrary 3,000 per category.
+2. **Fame:** log2 of the sitelinks, plus up to 1 point when the word is common in Hebrew subtitles. The bonus is small on purpose: many place names are also ordinary words (איפה is a town in Nigeria), and their frequency says nothing about the place.
+3. **The page:** 🧭 מועמדים in the 📚 editor's header (or http://127.0.0.1:8765/candidates.html). Choose a category; the list is sorted by fame, and the slider hides the less known. The description is the suggested clue, and you can edit it in place.
+4. **Keys:** ↑/↓ move · Enter or + adds to the collection (`source=wikidata`) · Delete or − rejects · N edits the answer · E edits the clue (in both, Enter adds and Esc leaves). 🔗 next to the answer opens the item's Hebrew Wikipedia article.
+   - **Editing the answer** drops a name's kind when the clue already says it: נחל שורק → שורק for "נחל בישראל". The Wikidata name is kept in the pair's `where` ("ויקינתונים: נהרות · נחל שורק"), so the item stays hidden from the list; the same holds when you rename a Wikidata answer later in 📚.
+5. **Memory:** rejected items go to `data/wikidata-rejected.tsv` and aren't shown again; the "שנדחו" view shows them, and ↩ (or Enter) brings one back. Items already in the collection or on the word lists are hidden. Deleting a Wikidata pair in 📚 rejects the item too.
+6. **Changed your mind after adding?** In 📚, a Wikidata pair has a **↩** button: it takes the pair out of the collection and returns the item to the list, as if it had never been decided (🗑 instead rejects it for good).
+
 ### Removing words
 
 Two lists, both in git:
@@ -170,6 +183,7 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | **Drop a bad answer** | cursor on it → 👎 → confirm |
 | **Add newly solved puzzles** | save them in ~/Insync/Crosswords → `tools/build.sh` (imports only the new ones; no restart needed) |
 | **View, edit, add or delete pairs** | 📚 in the app (or http://127.0.0.1:8765/collection.html) |
+| **Pick items from Wikidata** | `python3 tools/wikidata-download.py` once → 🧭 מועמדים in 📚 |
 | **Add more Wikipedia entries** | `python3 tools/add-wikipedia.py [--count N] [--category …]` (no restart needed) |
 | **Try generation without the app** | `python3 -m generator.pattern [seed]` prints a pattern · `python3 -m generator.fill [seed]` prints a filled grid · `python3 -m generator.clues [seed]` prints answers and clues and saves `data/samples/seed-<n>.json`, loadable with Ctrl+O → ממיקום אחר |
 | **Run the tests** | `python3 -m unittest discover -s tests` (about a minute; hint tests use a fake Claude) |
@@ -245,12 +259,14 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | `generator/blocklists.py` | reads and appends the two lists | yes |
 | `generator/claude_cli.py` | runs `claude -p` (for 💡 hints and Wikipedia clues) | yes |
 | `collection.html`, `collection.js` | the collection editor (📚) | yes |
+| `candidates.html`, `candidates.js`, `generator/wikidata.py`, `tools/wikidata-download.py` | picking Wikidata items (🧭) | yes |
 | `tools/review-answers.py`, `generator/review.py` | spelling suggestions for the editor | yes |
 | `hint-server.py` | helper: `/hint`, `/generate`, `/unwanted`, `/collection`, and serves the app | yes |
 | `tests/` | unit and endpoint tests | yes |
 | `data/collection.tsv` | the collection | **no** |
 | `data/imported-puzzles` | puzzles already imported, skipped by later imports | **no** |
 | `data/wikipedia-skipped.tsv` | Wikipedia entries rejected, never picked again | **no** |
+| `data/wikidata-candidates.tsv`, `data/wikidata-rejected.tsv` | Wikidata items with their fame; items rejected in 🧭 | **no** |
 | `data/he_freq_50k.txt` | subtitle frequency list, used to rank Wikipedia entries and for spelling suggestions | **no** |
 | `data/answer-suggestions.tsv`, `data/answer-suggestions-dismissed.tsv` | open and dismissed spelling suggestions | **no** |
 | `data/written-titles.tsv`, `data/plain-titles.txt`, `data/split-counts.tsv` | Wikipedia/Wiktionary titles and phrase counts for the suggestions | **no** |

@@ -40,6 +40,7 @@ from generator import clues as gen_clues
 from generator import collection as gen_collection
 from generator import fill as gen_fill
 from generator import review as gen_review
+from generator import wikidata as gen_wikidata
 
 HOST = '127.0.0.1'
 PORT = int(os.environ.get('HINT_PORT', '8765'))
@@ -64,6 +65,8 @@ STATIC_FILES = {
     'style.css': 'text/css; charset=utf-8',
     'collection.html': 'text/html; charset=utf-8',
     'collection.js': 'text/javascript; charset=utf-8',
+    'candidates.html': 'text/html; charset=utf-8',
+    'candidates.js': 'text/javascript; charset=utf-8',
 }
 
 FINALS = str.maketrans('םןץףך', 'מנצפכ')
@@ -414,7 +417,8 @@ class Handler(BaseHTTPRequestHandler):
             action = req['action']
             if not isinstance(req, dict) or not isinstance(action, str):
                 raise ValueError
-            text = {k: req[k] for k in ('answer', 'clue', 'new_answer', 'new_clue', 'suggestion') if k in req}
+            text = {k: req[k] for k in ('answer', 'clue', 'new_answer', 'new_clue', 'suggestion', 'category', 'word')
+                    if k in req}
             if not all(isinstance(v, str) and len(v) <= 300 for v in text.values()):
                 raise ValueError
         except (ValueError, KeyError, TypeError, AttributeError):
@@ -441,6 +445,27 @@ class Handler(BaseHTTPRequestHandler):
                 result = {}
             elif action == 'delete':
                 result = {'left': C.delete(text['answer'], text['clue'])}
+            elif action == 'return':       # ↩ a Wikidata pair back to the candidates
+                row = next((r for r in C.read(C.PATH) if r['answer'] == text['answer'] and r['clue'] == text['clue']), None)
+                if not row or row['source'] != 'wikidata':
+                    raise C.EditError('רק צמד מוויקינתונים אפשר להחזיר למועמדים')
+                result = {'left': C.delete(text['answer'], text['clue'], forget=False)}
+            # The Wikidata candidates page (candidates.html)
+            elif action == 'candidates':
+                self._send(200, {'candidates': gen_wikidata.candidates(C.read(C.PATH))}, origin)
+                return
+            elif action == 'accept':
+                # word: the Wikidata name; answer: as it goes into the collection (may be shorter)
+                result = {'row': gen_wikidata.accept(text.get('word') or text['answer'], text['clue'],
+                                                     text.get('category', ''), text['answer'])}
+            elif action == 'reject':
+                if not C.grid_form(text['answer']):
+                    raise C.EditError('בקשה לא תקינה')
+                gen_wikidata.reject(text['answer'], text.get('category', ''))
+                result = {}
+            elif action == 'unreject':
+                gen_wikidata.unreject(text['answer'])
+                result = {}
             elif action == 'unwanted':
                 word = blocklists.normalize(C.grid_form(text['answer']))
                 if not word or not isinstance(req.get('on'), bool):

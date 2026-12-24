@@ -13,7 +13,8 @@
              align-items: baseline; gap: 16px; flex-wrap: wrap; position: sticky; top: 0; z-index: 2; }
     h1 { font-size: 20px; margin: 0; }
     #stats { color: var(--muted); }
-    header a { margin-inline-start: auto; color: var(--blue); text-decoration: none; }
+    header nav { margin-inline-start: auto; display: flex; gap: 16px; }
+    header a { color: var(--blue); text-decoration: none; }
     main { max-width: 1200px; margin: 0 auto; padding: 0 20px 40px; }
     .panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
              display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-bottom: 12px; }
@@ -51,7 +52,7 @@
     tr.excluded td.answer, tr.excluded td.clue { color: #9aa5b1; text-decoration: line-through; }
     .tag { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 10px; background: #e5e7eb; }
     .tag.puzzle { background: #dbeafe; color: #1e40af; } .tag.wikipedia { background: #fef3c7; color: #92400e; }
-    .tag.manual { background: #dcfce7; color: #166534; }
+    .tag.manual { background: #dcfce7; color: #166534; } .tag.wikidata { background: #ede9fe; color: #5b21b6; }
     .tag.off { background: #fee2e2; color: #991b1b; margin-inline-start: 4px; }
     #back[hidden] { display: none; }
     tbody tr.flash td { background: #fef3c7; transition: background 0.3s; }
@@ -67,7 +68,7 @@
   <header>
     <h1>📚 אוסף תשובות והגדרות</h1>
     <span id="stats">טוען…</span>
-    <a href="index.html">→ חזרה לתשבץ</a>
+    <nav><a href="candidates.html" title="בחירת פריטים מוויקינתונים לאוסף">🧭 מועמדים</a><a href="index.html">→ חזרה לתשבץ</a></nav>
   </header>
   <main>
     <div id="controls">
@@ -90,6 +91,7 @@
         <option value="puzzle">תשבצים שנפתרו</option>
         <option value="wikipedia">ויקיפדיה</option>
         <option value="manual">נוסף ידנית</option>
+        <option value="wikidata">ויקינתונים</option>
       </select></label>
       <label>מצב <select id="state">
         <option value="">הכול</option>
@@ -102,7 +104,7 @@
         <option value="length">לפי אורך</option>
         <option value="source">לפי מקור</option>
       </select></label>
-      <span class="hint">✏️ עריכה (Enter שומר, Esc מבטל) · 🗑 מחיקה (לחיצה שנייה מאשרת) · 🚫 לא להשתמש בתשובה · הצעת כתיב: ✔ מחילה, ✖ דוחה</span>
+      <span class="hint">✏️ עריכה (Enter שומר, Esc מבטל) · 🗑 מחיקה (לחיצה שנייה מאשרת) · 🚫 לא להשתמש בתשובה · ↩ החזרה למועמדים מוויקינתונים · הצעת כתיב: ✔ מחילה, ✖ דוחה</span>
     </div>
 
     <div id="status" role="status" aria-live="polite"></div>
@@ -113,6 +115,6 @@
     </table>
     <button id="more" hidden>הצג עוד</button>
   </main>
-  <script src="collection.js?v=68ad6bfd"></script>
+  <script src="collection.js?v=cd974177"></script>
 </body>
 </html>

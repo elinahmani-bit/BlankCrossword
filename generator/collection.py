@@ -13,6 +13,7 @@ File: data/collection.tsv (git-ignored: newspaper clues aren't ours to publish)
   - source: 'puzzle'    imported from a solved newspaper puzzle (tools/build-collection.py)
             'wikipedia' added by tools/add-wikipedia.py
             'manual'    added in the editor
+            'wikidata'  picked in the candidates page (generator/wikidata.py)
   - where:  the puzzle file and line ("2025-10-31 א"), the Wikipedia article
             title, or the date it was added in the editor
 One row per (answer, clue) pair, by grid form; an answer may have several clues.
@@ -254,8 +255,12 @@ def _find(rows, answer, clue):
 
 
 def _forget(row, skipped_path):
-    """Remember that a Wikipedia word was taken out, so no later run picks it again.
-    (Puzzle rows need nothing: a puzzle is imported only once.)"""
+    """Remember that a Wikipedia or Wikidata word was taken out, so it isn't
+    offered again. (Puzzle rows need nothing: a puzzle is imported only once.)"""
+    if row['source'] == 'wikidata':
+        from . import wikidata
+        category, original = wikidata.parse_where(row['where'])
+        wikidata.reject(original or row['answer'], category)
     if row['source'] == 'wikipedia':
         from . import wikipedia
         wikipedia.append_skipped([(grid_form(row['answer']), 'deleted in the editor', row['where'])],
@@ -268,7 +273,7 @@ def add(answer, clue, path=None):
     return added[0]
 
 
-def add_many(answers, clue, path=None):
+def add_many(answers, clue, path=None, source='manual', where=None):
     """Add one clue with several answers, separated by commas ("גאז, ראפ").
     Answers already paired with the clue are skipped. Returns (the new rows,
     the answers that were already there); raises EditError if an answer is
@@ -286,8 +291,8 @@ def add_many(answers, clue, path=None):
     with _lock:
         rows = read(path)
         existing = [a for a in written if _taken(rows, a, clue)]
-        where = f'נוסף {datetime.date.today().isoformat()}'
-        added = [{'answer': a, 'clue': clue, 'source': 'manual', 'where': where}
+        where = where or f'נוסף {datetime.date.today().isoformat()}'
+        added = [{'answer': a, 'clue': clue, 'source': source, 'where': where}
                  for a in written if a not in existing]
         if not added:
             raise EditError('הצמד הזה כבר קיים באוסף' if len(existing) == 1 else 'כל הצמדים האלה כבר קיימים באוסף')
@@ -313,8 +318,13 @@ def edit(answer, clue, new_answer, new_clue, path=None, skipped_path=None):
             return row, 0
         if _taken(rows, new_answer, new_clue, skip=i):
             raise EditError('הצמד הזה כבר קיים באוסף')
-        if grid_form(new_answer) != grid_form(answer):
+        if grid_form(new_answer) != grid_form(answer) and row['source'] != 'wikidata':
             _forget(row, skipped_path)     # a Wikipedia word must not be picked again (a new spelling is fine)
+        if grid_form(new_answer) != grid_form(answer) and row['source'] == 'wikidata':
+            # The item stays hidden from the candidates: 'where' keeps its Wikidata name
+            from . import wikidata
+            category, original = wikidata.parse_where(row['where'])
+            row['where'] = wikidata.where_for(category, original or answer, new_answer)
         row['answer'], row['clue'] = new_answer, new_clue
         rows[i] = row
         write(sorted_rows(rows), path)
@@ -341,12 +351,15 @@ def respell(answer, new_answer, path=None):
     return changed
 
 
-def delete(answer, clue, path=None, skipped_path=None):
-    """Delete a pair. Returns the number of pairs left for the answer (by grid form)."""
+def delete(answer, clue, path=None, skipped_path=None, forget=True):
+    """Delete a pair. Returns the number of pairs left for the answer (by grid
+    form). forget=False: a Wikipedia or Wikidata word may be offered again
+    (↩ back to the Wikidata candidates)."""
     path = path or PATH
     with _lock:
         rows = read(path)
         row = rows.pop(_find(rows, answer, clue))
-        _forget(row, skipped_path)
+        if forget:
+            _forget(row, skipped_path)
         write(rows, path)
     return sum(1 for r in rows if grid_form(r['answer']) == grid_form(answer))

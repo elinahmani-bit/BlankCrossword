@@ -8,7 +8,7 @@ const API = location.protocol === 'http:' && location.port && location.port !== 
   ? '/collection' : 'http://127.0.0.1:8765/collection';
 const PAGE = 300;
 const FINALS = { 'ם': 'מ', 'ן': 'נ', 'ץ': 'צ', 'ף': 'פ', 'ך': 'כ' };
-const SOURCE_NAMES = { puzzle: 'תשבץ', wikipedia: 'ויקיפדיה', manual: 'ידני' };
+const SOURCE_NAMES = { puzzle: 'תשבץ', wikipedia: 'ויקיפדיה', manual: 'ידני', wikidata: 'ויקינתונים' };
 
 const $ = (id) => document.getElementById(id);
 let rows = [];
@@ -145,6 +145,7 @@ function rowView(r) {
   const actions = cell(tr, 'actions', '');
   actions.append(button('✏️', 'עריכה', () => { editing = r; render(); }));
   actions.append(deleteButton(r));
+  if (r.source === 'wikidata') actions.append(button('↩', 'להחזיר לרשימת המועמדים מוויקינתונים (🧭)', () => returnToCandidates(r)));
   if (off === 'unwanted') actions.append(button('✅', 'להשתמש שוב בתשובה', () => setUnwanted(r.answer, false)));
   else if (!off) actions.append(button('🚫', 'לא להשתמש בתשובה בתשבצים חדשים (כל ההגדרות שלה)', () => setUnwanted(r.answer, true)));
   return tr;
@@ -247,6 +248,18 @@ function deleteButton(r) {
     }
   });
   return b;
+}
+
+// ↩ A Wikidata pair out of the collection, back to the candidates (🧭)
+async function returnToCandidates(r) {
+  try {
+    await api({ action: 'return', answer: r.answer, clue: r.clue });
+    rows = rows.filter((x) => x !== r);
+    render();
+    setStatus(`הוחזר למועמדים: ${r.answer} — ${r.clue}`, 'ok');
+  } catch (e) {
+    setStatus(e.message, 'error');
+  }
 }
 
 function rowEditor(r, tr) {

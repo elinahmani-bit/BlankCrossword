@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>מועמדים מוויקינתונים</title>
+  <style>
+    :root { --bg: #f6f7f9; --card: #fff; --line: #dde1e7; --text: #1f2933; --muted: #6b7785;
+            --blue: #2563eb; --red: #dc2626; --green: #15803d; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; background: var(--bg); color: var(--text); font-size: 15px; }
+    header { background: var(--card); border-bottom: 1px solid var(--line); padding: 12px 20px; display: flex;
+             align-items: baseline; gap: 16px; flex-wrap: wrap; position: sticky; top: 0; z-index: 3; }
+    h1 { font-size: 20px; margin: 0; }
+    #stats { color: var(--muted); }
+    header nav { margin-inline-start: auto; display: flex; gap: 16px; }
+    header a { color: var(--blue); text-decoration: none; }
+    main { max-width: 1200px; margin: 0 auto; padding: 0 20px 40px; }
+    #controls { position: sticky; top: var(--header-h, 0px); z-index: 2; background: var(--bg); padding: 16px 20px 0; margin: 0 -20px; }
+    .panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
+             display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-bottom: 10px; }
+    label { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+    input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--text); }
+    input:focus, select:focus { outline: 2px solid #bfd3fb; border-color: var(--blue); }
+    input[type=range] { padding: 0; width: 160px; }
+    #min-fame-value { min-width: 2.5em; color: var(--text); }
+    .hint { width: 100%; color: var(--muted); font-size: 13px; }
+    kbd { font-family: inherit; font-size: 12px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: #fff; }
+    button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 3px 8px; }
+    button:hover { background: #eef2f7; }
+    #status { min-height: 22px; margin: 0 2px 8px; }
+    #status.error { color: var(--red); } #status.ok { color: var(--green); }
+    table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); }
+    th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: middle; }
+    th { background: #eef1f5; font-weight: 600; color: var(--muted); position: sticky;
+         top: calc(var(--header-h, 0px) + var(--controls-h, 0px)); z-index: 1; }
+    @media (max-height: 640px) { #controls { position: static; } th { top: var(--header-h, 0px); } }
+    tbody tr.current td { background: #e8f0fe; }
+    tbody tr.current td:first-child { box-shadow: inset -3px 0 0 var(--blue); }
+    td.rank, td.len { color: var(--muted); white-space: nowrap; width: 1%; }
+    td.word { font-weight: 700; font-size: 17px; white-space: nowrap; }
+    td.word input { font: inherit; width: 11em; }
+    td.word a { text-decoration: none; margin-inline-start: 4px; font-size: 13px; opacity: 0.6; }
+    td.word a:hover { opacity: 1; }
+    td.word .full-name { font-weight: 400; font-size: 13px; color: var(--muted); margin-top: 2px; }
+    td.clue input { width: 100%; min-width: 240px; }
+    td.category { white-space: nowrap; width: 1%; color: var(--muted); font-size: 13px; }
+    td.fame { white-space: nowrap; width: 1%; color: var(--muted); font-size: 13px; }
+    .bar { display: inline-block; height: 8px; border-radius: 4px; background: #93c5fd; vertical-align: middle; margin-inline-end: 6px; }
+    td.actions { white-space: nowrap; text-align: left; width: 1%; }
+    td.actions button { margin-inline-start: 3px; }
+    #more { display: block; margin: 12px auto; padding: 5px 10px; }
+    #more[hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🧭 מועמדים מוויקינתונים</h1>
+    <span id="stats">טוען…</span>
+    <nav><a href="collection.html">📚 האוסף</a><a href="index.html">→ חזרה לתשבץ</a></nav>
+  </header>
+  <main>
+    <div id="controls">
+      <div class="panel">
+        <label>קטגוריה <select id="category"></select></label>
+        <label>מוכרות לפחות <input id="min-fame" type="range" min="0" max="10" step="0.5" value="0"> <span id="min-fame-value">0</span></label>
+        <label>חיפוש <input id="q" type="search" placeholder="במילה או בהגדרה"></label>
+        <label>הצג <select id="view">
+          <option value="open">לבחירה</option>
+          <option value="rejected">שנדחו</option>
+        </select></label>
+        <span class="hint">
+          <kbd>↑</kbd> <kbd>↓</kbd> מעבר · <kbd>Enter</kbd> או <kbd>+</kbd> הוספה לאוסף · <kbd>Delete</kbd> או <kbd>-</kbd> דחייה ·
+          <kbd>N</kbd> עריכת התשובה (נחל שורק ← שורק) · <kbd>E</kbd> עריכת ההגדרה (<kbd>Enter</kbd> מוסיף, <kbd>Esc</kbd> חוזר) · המוכרות: בכמה שפות יש לערך ויקיפדיה, ועד כמה המילה נפוצה בעברית
+        </span>
+      </div>
+      <div id="status" role="status" aria-live="polite"></div>
+    </div>
+    <table>
+      <thead><tr><th>#</th><th>תשובה (אפשר לערוך)</th><th>אותיות</th><th>הגדרה (אפשר לערוך)</th><th>קטגוריה</th><th>מוכרות</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <button id="more" hidden></button>
+  </main>
+  <script src="candidates.js?v=dba66637"></script>
+</body>
+</html>
