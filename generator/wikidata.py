@@ -30,17 +30,22 @@ from . import collection
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CANDIDATES = os.path.join(ROOT, 'data', 'wikidata-candidates.tsv')
 REJECTED = os.path.join(ROOT, 'data', 'wikidata-rejected.tsv')
-FIELDS = ['word', 'answer', 'category', 'description', 'sitelinks', 'freq', 'qid', 'article']
+FIELDS = ['word', 'answer', 'category', 'description', 'sitelinks', 'freq', 'qid', 'article', 'israel']
 
 _lock = threading.Lock()
 
 
-def fame(sitelinks, freq):
+ISRAEL_BONUS = 2
+
+
+def fame(sitelinks, freq, israel=False):
     """One number to sort by: how widely known the item is in the world
     (log2 of sitelinks), plus up to 1 when Hebrew speakers use the word. The
     bonus is small: many place names are also common words (איפה, אדם), and
-    their frequency says nothing about the place."""
-    return round(math.log2(1 + sitelinks) + min(1.0, 0.25 * math.log2(1 + freq / 100)), 2)
+    their frequency says nothing about the place. A place in Israel gets
+    ISRAEL_BONUS: a Hebrew solver knows הר כחל, though few languages do."""
+    return round(math.log2(1 + sitelinks) + min(1.0, 0.25 * math.log2(1 + freq / 100))
+                 + (ISRAEL_BONUS if israel else 0), 2)
 
 
 def read_candidates(path=None):
@@ -55,6 +60,7 @@ def read_candidates(path=None):
         r['answer'] = r.get('answer') or r['word']
         r.setdefault('qid', '')
         r.setdefault('article', '')
+        r['israel'] = r.get('israel') == '1'
     return rows
 
 
@@ -64,7 +70,7 @@ def write_candidates(rows, path=None):
     with open(tmp, 'w', encoding='utf-8', newline='') as f:
         w = csv.DictWriter(f, FIELDS, delimiter='\t', lineterminator='\n', extrasaction='ignore')
         w.writeheader()
-        w.writerows(rows)
+        w.writerows({**r, 'israel': '1' if r.get('israel') in (True, '1') else ''} for r in rows)
     os.replace(tmp, path)
 
 
@@ -164,7 +170,7 @@ def candidates(collection_rows, candidates_path=None, rejected_path=None):
         found = [p for i, p in enumerate(found) if p not in found[:i]]
         same_clue = any(' '.join(p['clue'].split()) == ' '.join(r['description'].split()) for p in found)
         status = 'added' if own or same_clue else 'rejected' if word_grid in rejected else 'open'
-        out.append({**r, 'fame': fame(r['sitelinks'], r['freq']), 'status': status,
+        out.append({**r, 'fame': fame(r['sitelinks'], r['freq'], r['israel']), 'status': status,
                     'pairs': [{**p, 'own': any(p is o for o in own)} for p in found]})
     out.sort(key=lambda r: -r['fame'])
     return out

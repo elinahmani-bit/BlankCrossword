@@ -17,6 +17,18 @@ class TestFame(unittest.TestCase):
         self.assertLess(WD.fame(44, 188832), WD.fame(200, 0))
         self.assertLessEqual(WD.fame(44, 10 ** 9) - WD.fame(44, 0), 1.0)
 
+    def test_israel_bonus(self):
+        # הר כחל: 2 sitelinks, but a Hebrew solver knows it
+        self.assertEqual(WD.fame(2, 0, israel=True) - WD.fame(2, 0), WD.ISRAEL_BONUS)
+
+    def test_israel_flag_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'c.tsv')
+            WD.write_candidates([{'word': 'הר כחל', 'category': 'הרים', 'description': 'הר בחרמון',
+                                  'sitelinks': 2, 'freq': 0, 'israel': '1'}], path)
+            WD.write_candidates(WD.read_candidates(path), path)   # --only keeps the other categories' rows
+            self.assertIs(WD.read_candidates(path)[0]['israel'], True)
+
 
 class TestRejected(unittest.TestCase):
     def test_reject_and_restore(self):
