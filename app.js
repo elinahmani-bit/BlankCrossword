@@ -79,6 +79,8 @@ function createGrid() {
 }
 
 // ===== Keyboard Handling =====
+let layoutWarning = false; // the status line shows the English-letter warning
+
 function handleKeyDown(e) {
   const cell = grid[currentRow][currentCol];
 
@@ -94,11 +96,23 @@ function handleKeyDown(e) {
   // as crosswords write them: ם→מ, ן→נ, ץ→צ, ף→פ, ך→כ)
   if (isHebrewLetter(e.key)) {
     e.preventDefault();
+    if (layoutWarning) { setStatus(''); layoutWarning = false; }
     withUndo(() => {
       cell.textContent = normalizeHebrew(e.key);
       cell.classList.remove('black');
     });
     advanceCursor();
+    return;
+  }
+
+  // An English letter is ignored, with a warning: Caps Lock on a Hebrew
+  // layout types English capitals, and so does an English layout
+  if (/^[a-z]$/i.test(e.key)) {
+    e.preventDefault();
+    layoutWarning = true;
+    setStatus(e.getModifierState('CapsLock')
+      ? '⚠️ Caps Lock דלוק - כבו אותו כדי להקליד בעברית'
+      : '⚠️ המקלדת באנגלית - החליפו לעברית', true);
     return;
   }
 
