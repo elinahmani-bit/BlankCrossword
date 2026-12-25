@@ -123,21 +123,49 @@ def parse_where(where):
 
 
 def candidates(collection_rows, candidates_path=None, rejected_path=None):
-    """The items still to decide on, and the rejected ones:
-    [{word, category, description, sitelinks, freq, fame, rejected}],
-    best known first. Items whose answer is in the collection or on the
-    blocklists are left out."""
-    have = {collection.grid_form(r['answer']) for r in collection_rows} | set(blocklists.read_all())
-    # Items picked under another answer (נחל שורק → שורק) are named in 'where'
-    have |= {collection.grid_form(parse_where(r['where'])[1] or '') for r in collection_rows
-             if r['source'] == 'wikidata'} - {''}
-    rejected = read_rejected(rejected_path)
-    out = []
-    for r in read_candidates(candidates_path):
+    """Every item, best known first: [{word, answer, category, description,
+    sitelinks, freq, qid, article, fame, status, pairs}].
+    status: 'added' - a Wikidata pair was accepted for this item (the name
+    it records, see where_for, is the item's), or the collection already has
+    the word with the item's very description as its clue; 'rejected'; or
+    'open'. pairs: the collection's pairs for the item's answer or name, from
+    any source - another meaning of the word (קוק, ההר) leaves the item open,
+    shown with them - [{answer, clue, source, own}], own: accepted for this
+    item, matched by its name and category (קניה the country, not the city),
+    or by name alone when only one item has it. Blocklisted words are left
+    out."""
+    blocked = set(blocklists.read_all())
+    by_grid = {}    # the collection's pairs by the grid form of their answer
+    named = {}      # Wikidata pairs by (the grid form of the item's name, category)
+    for r in collection_rows:
+        pair = {'answer': r['answer'], 'clue': r['clue'], 'source': r['source']}
         grid = collection.grid_form(r['answer'])
-        if grid in have or collection.grid_form(r['word']) in have or not 2 <= len(grid) <= 12:
+        by_grid.setdefault(grid, []).append(pair)
+        if r['source'] == 'wikidata':
+            category, original = parse_where(r['where'])
+            name = collection.grid_form(original) if original else grid
+            named.setdefault((name, category), []).append(pair)
+            named.setdefault((name, None), []).append(pair)
+            if name != grid:
+                by_grid.setdefault(name, []).append(pair)
+    rejected = read_rejected(rejected_path)
+    items = read_candidates(candidates_path)
+    names = {}
+    for r in items:
+        g = collection.grid_form(r['word'])
+        names[g] = names.get(g, 0) + 1
+    out = []
+    for r in items:
+        grid, word_grid = collection.grid_form(r['answer']), collection.grid_form(r['word'])
+        if grid in blocked or word_grid in blocked or not 2 <= len(grid) <= 12:
             continue
-        out.append({**r, 'fame': fame(r['sitelinks'], r['freq']), 'rejected': collection.grid_form(r['word']) in rejected})
+        own = named.get((word_grid, r['category'])) or (named.get((word_grid, None), []) if names[word_grid] == 1 else [])
+        found = by_grid.get(grid, []) + (by_grid.get(word_grid, []) if word_grid != grid else [])
+        found = [p for i, p in enumerate(found) if p not in found[:i]]
+        same_clue = any(' '.join(p['clue'].split()) == ' '.join(r['description'].split()) for p in found)
+        status = 'added' if own or same_clue else 'rejected' if word_grid in rejected else 'open'
+        out.append({**r, 'fame': fame(r['sitelinks'], r['freq']), 'status': status,
+                    'pairs': [{**p, 'own': any(p is o for o in own)} for p in found]})
     out.sort(key=lambda r: -r['fame'])
     return out
 

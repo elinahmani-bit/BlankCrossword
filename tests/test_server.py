@@ -227,25 +227,32 @@ class TestServer(unittest.TestCase):
             C.PATH, B.UNWANTED, WD.CANDIDATES, WD.REJECTED = (
                 os.path.join(tmp, n) for n in ('c.tsv', 'unwanted-words', 'cand.tsv', 'rej.tsv'))
             try:
-                C.write([{'answer': 'רומא', 'clue': 'בירת איטליה', 'source': 'puzzle', 'where': 'x'}], C.PATH)
+                C.write([{'answer': 'רומא', 'clue': 'בירת איטליה', 'source': 'puzzle', 'where': 'x'},
+                         {'answer': 'ביחאווה', 'clue': 'מילה אחרת', 'source': 'puzzle', 'where': 'x'}], C.PATH)
                 WD.write_candidates([
                     {'word': 'רומא', 'category': 'ערים', 'description': 'בירת איטליה', 'sitelinks': 300, 'freq': 900},
                     {'word': 'טירנה', 'category': 'ערים', 'description': 'בירת אלבניה', 'sitelinks': 200, 'freq': 0},
                     {'word': 'ביחאווה', 'category': 'ערים', 'description': 'עיר בפולין', 'sitelinks': 9, 'freq': 0},
                 ])
-                words = lambda: [(c['word'], c['rejected']) for c in self.post('/collection', {'action': 'candidates'})[1]['candidates']]
-                self.assertEqual(words(), [('טירנה', False), ('ביחאווה', False)])    # רומא is in the collection; by fame
+                cands = lambda: self.post('/collection', {'action': 'candidates'})[1]['candidates']
+                words = lambda: [(c['word'], c['status']) for c in cands() if c['status'] != 'added']
+                added = lambda: {c['word']: [(p['answer'], p['clue'], p['source']) for p in c['pairs'] if p['own']] for c in cands() if c['status'] == 'added'}
+                self.assertEqual(words(), [('טירנה', 'open'), ('ביחאווה', 'open')])    # by fame
+                # The collection has רומא with the same clue: added; ביחאווה with another one: open, with it shown
+                self.assertEqual(added(), {'רומא': []})
+                self.assertEqual([(p['clue'], p['own']) for c in cands() if c['word'] == 'ביחאווה' for p in c['pairs']], [('מילה אחרת', False)])
 
                 status, data = self.post('/collection', {'action': 'accept', 'answer': 'טירנה', 'clue': 'בירה בבלקן', 'category': 'ערים'})
                 self.assertEqual((status, data['row']['source'], data['row']['where']), (200, 'wikidata', 'ויקינתונים: ערים'))
                 self.assertIn('טירנה', server.word_list())
                 self.assertEqual(self.post('/collection', {'action': 'reject', 'answer': 'ביחאווה', 'category': 'ערים'})[0], 200)
-                self.assertEqual(words(), [('ביחאווה', True)])
+                self.assertEqual(words(), [('ביחאווה', 'rejected')])
+                self.assertEqual(added()['טירנה'], [('טירנה', 'בירה בבלקן', 'wikidata')])
                 self.assertEqual(self.post('/collection', {'action': 'unreject', 'answer': 'ביחאווה'})[0], 200)
-                self.assertEqual(words(), [('ביחאווה', False)])
+                self.assertEqual(words(), [('ביחאווה', 'open')])
                 # A wikidata pair deleted in the editor is not offered again
                 self.post('/collection', {'action': 'delete', 'answer': 'טירנה', 'clue': 'בירה בבלקן'})
-                self.assertIn(('טירנה', True), words())
+                self.assertIn(('טירנה', 'rejected'), words())
                 self.assertEqual(self.post('/collection', {'action': 'reject', 'answer': 'abc'})[0], 409)
 
                 # Picked under a shorter answer: the Wikidata name is kept in 'where', and hides the item
@@ -254,15 +261,17 @@ class TestServer(unittest.TestCase):
                                                          'clue': 'בירה בבלקן', 'category': 'ערים'})
                 self.assertEqual((status, data['row']['answer'], data['row']['where']), (200, 'טירן', 'ויקינתונים: ערים · טירנה'))
                 self.assertNotIn('טירנה', [w for w, _ in words()])
+                self.assertEqual(added()['טירנה'], [('טירן', 'בירה בבלקן', 'wikidata')])
                 # ↩ back to the candidates: out of the collection, offered again (not rejected)
                 self.assertEqual(self.post('/collection', {'action': 'return', 'answer': 'טירן', 'clue': 'בירה בבלקן'})[0], 200)
-                self.assertIn(('טירנה', False), words())
+                self.assertIn(('טירנה', 'open'), words())
                 self.assertEqual(self.post('/collection', {'action': 'return', 'answer': 'רומא', 'clue': 'בירת איטליה'})[0], 409)
                 # Renamed later in 📚: still hidden
                 self.post('/collection', {'action': 'accept', 'answer': 'טירנה', 'clue': 'בירה בבלקן', 'category': 'ערים'})
                 self.post('/collection', {'action': 'edit', 'answer': 'טירנה', 'clue': 'בירה בבלקן',
                                           'new_answer': 'טירן', 'new_clue': 'בירה בבלקן'})
                 self.assertNotIn('טירנה', [w for w, _ in words()])
+                self.assertEqual(added()['טירנה'], [('טירן', 'בירה בבלקן', 'wikidata')])
             finally:
                 C.PATH, B.UNWANTED, WD.CANDIDATES, WD.REJECTED = saved
                 server._words = None

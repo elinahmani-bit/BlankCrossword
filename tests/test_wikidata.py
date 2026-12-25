@@ -29,5 +29,32 @@ class TestRejected(unittest.TestCase):
             self.assertEqual(WD.read_rejected(path), {'ביחאווה': 'ערים'})
 
 
+class TestStatus(unittest.TestCase):
+    def test_added_only_for_its_own_item(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cand, rej = os.path.join(tmp, 'c.tsv'), os.path.join(tmp, 'r.tsv')
+            WD.write_candidates([
+                {'word': 'קניה', 'category': 'מדינות', 'description': 'מדינה במזרח אפריקה', 'sitelinks': 300, 'freq': 0},
+                {'word': 'קניה', 'category': 'ערים', 'description': 'עיר בבוטסואנה', 'sitelinks': 20, 'freq': 0},
+                {'word': 'קלוד מונה', 'answer': 'מונה', 'category': 'ציירים', 'description': 'צייר צרפתי', 'sitelinks': 200, 'freq': 0},
+                {'word': 'מונה', 'category': 'איים', 'description': 'אי בדנמרק', 'sitelinks': 40, 'freq': 0},
+                {'word': 'קוק', 'category': 'מלחינים', 'description': 'זמר אמריקאי', 'sitelinks': 30, 'freq': 0},
+            ], cand)
+            rows = [
+                {'answer': 'קניה', 'clue': 'מדינה באפריקה', 'source': 'wikidata', 'where': 'ויקינתונים: מדינות'},
+                {'answer': 'מונה', 'clue': 'צייר צרפתי', 'source': 'wikidata', 'where': 'ויקינתונים: ציירים · קלוד מונה'},
+                {'answer': 'קוק', 'clue': 'ההר הגבוה בניו זילנד', 'source': 'puzzle', 'where': 'x'},
+            ]
+            got = {(c['word'], c['category']): (c['status'], [p['own'] for p in c['pairs']])
+                   for c in WD.candidates(rows, cand, rej)}
+            self.assertEqual(got, {
+                ('קניה', 'מדינות'): ('added', [True]),
+                ('קניה', 'ערים'): ('open', [False]),        # the same name, another category
+                ('קלוד מונה', 'ציירים'): ('added', [True]),
+                ('מונה', 'איים'): ('open', [False]),        # the same answer, another item
+                ('קוק', 'מלחינים'): ('open', [False]),      # another meaning, from a puzzle
+            })
+
+
 if __name__ == '__main__':
     unittest.main()

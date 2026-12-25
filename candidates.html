@@ -44,6 +44,12 @@
     td.word a:hover { opacity: 1; }
     td.word .full-name { font-weight: 400; font-size: 13px; color: var(--muted); margin-top: 2px; }
     td.clue input { width: 100%; min-width: 240px; }
+    ul.pairs { list-style: none; margin: 4px 0 0; padding: 0; font-size: 13px; color: var(--muted); }
+    ul.pairs b { color: var(--text); font-weight: 600; }
+    ul.pairs .tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 10px; background: #e5e7eb; }
+    .tag.puzzle { background: #dbeafe; color: #1e40af; } .tag.wikipedia { background: #fef3c7; color: #92400e; }
+    .tag.manual { background: #dcfce7; color: #166534; } .tag.wikidata { background: #ede9fe; color: #5b21b6; }
+    ul.pairs button.return { font-size: 12px; padding: 0 6px; margin-inline-start: 4px; }
     td.category { white-space: nowrap; width: 1%; color: var(--muted); font-size: 13px; }
     td.fame { white-space: nowrap; width: 1%; color: var(--muted); font-size: 13px; }
     .bar { display: inline-block; height: 8px; border-radius: 4px; background: #93c5fd; vertical-align: middle; margin-inline-end: 6px; }
@@ -67,6 +73,7 @@
         <label>חיפוש <input id="q" type="search" placeholder="במילה או בהגדרה"></label>
         <label>הצג <select id="view">
           <option value="open">לבחירה</option>
+          <option value="added">שנוספו</option>
           <option value="rejected">שנדחו</option>
         </select></label>
         <span class="hint">
@@ -82,6 +89,6 @@
     </table>
     <button id="more" hidden></button>
   </main>
-  <script src="candidates.js?v=dba66637"></script>
+  <script src="candidates.js?v=be0c8f7c"></script>
 </body>
 </html>

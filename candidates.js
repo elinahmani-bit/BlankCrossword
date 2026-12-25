@@ -1,6 +1,9 @@
 // Wikidata candidates: hand-pick items into the collection, best known first.
 // ✔ adds the word with the clue as shown (source 'wikidata'); ✖ rejects it for
-// good (data/wikidata-rejected.tsv), undone from the "rejected" view. Through
+// good (data/wikidata-rejected.tsv), undone from the "rejected" view. Accepted
+// items move to the "added" view: ✔ there adds another clue, ↩ returns the
+// pair. A word the collection already has (another meaning: קוק, ההר) shows
+// its pairs under the description; see wikidata.candidates. Through
 // the local helper (hint-server.py, POST /collection); see generator/wikidata.py.
 'use strict';
 
@@ -11,7 +14,8 @@ const FINALS = { 'ם': 'מ', 'ן': 'נ', 'ץ': 'צ', 'ף': 'פ', 'ך': 'כ' };
 const gridForm = (s) => s.replace(/[^א-ת]/g, '').replace(/[םןץףך]/g, (c) => FINALS[c]);
 
 const $ = (id) => document.getElementById(id);
-let all = [];        // every candidate: { word, category, description, sitelinks, freq, fame, rejected }
+let all = [];        // every candidate: { word, answer, category, description, sitelinks, freq, fame,
+                     //   status: 'open' | 'added' | 'rejected', pairs: [{answer, clue, source, own}] }
 let list = [];       // the ones shown, in order
 let shown = PAGE;
 let current = 0;     // index in list of the highlighted row
@@ -48,27 +52,31 @@ async function load() {
   render();
 }
 
-// The category menu, with how many items are left to decide in each
+const SOURCE_NAMES = { puzzle: 'תשבץ', wikipedia: 'ויקיפדיה', manual: 'ידני', wikidata: 'ויקינתונים' };
+
+// The category menu, with how many items each has in the view shown
 function fillCategories() {
   const select = $('category');
   const chosen = select.value;
-  const open = {};
-  for (const c of all) if (!c.rejected) open[c.category] = (open[c.category] || 0) + 1;
-  const names = [...new Set(all.map((c) => c.category))].sort((a, b) => (open[b] || 0) - (open[a] || 0));
-  select.replaceChildren(new Option(`הכול (${all.filter((c) => !c.rejected).length})`, ''),
-    ...names.map((n) => new Option(`${n} (${open[n] || 0})`, n)));
+  const view = $('view').value;
+  const count = {};
+  for (const c of all) if (c.status === view) count[c.category] = (count[c.category] || 0) + 1;
+  const names = [...new Set(all.map((c) => c.category))].sort((a, b) => (count[b] || 0) - (count[a] || 0));
+  select.replaceChildren(new Option(`הכול (${Object.values(count).reduce((a, b) => a + b, 0)})`, ''),
+    ...names.map((n) => new Option(`${n} (${count[n] || 0})`, n)));
   select.value = chosen;
-  $('stats').textContent = `${Object.values(open).reduce((a, b) => a + b, 0)} לבחירה · ${all.filter((c) => c.rejected).length} נדחו`;
+  const n = (status) => all.filter((c) => c.status === status).length;
+  $('stats').textContent = `${n('open')} לבחירה · ${n('added')} נוספו · ${n('rejected')} נדחו`;
 }
 
 function filtered() {
   const category = $('category').value;
   const min = Number($('min-fame').value);
   const q = $('q').value.trim();
-  const rejected = $('view').value === 'rejected';
-  return all.filter((c) => c.rejected === rejected && (!category || c.category === category)
+  const view = $('view').value;
+  return all.filter((c) => c.status === view && (!category || c.category === category)
     && c.fame >= min && (!q || c.word.includes(q) || c.description.includes(q) || gridForm(c.word).includes(gridForm(q))
-      || gridForm(c.answer).includes(gridForm(q))));
+      || gridForm(c.answer).includes(gridForm(q)) || c.pairs.some((p) => p.clue.includes(q))));
 }
 
 function render(keepCurrent = false) {
@@ -125,9 +133,32 @@ function rowView(c, i) {
   input.value = clues.get(c.word) ?? c.description;
   input.addEventListener('input', () => clues.set(c.word, input.value));
   editKeys(input, i);
-  td('clue', input);
+  const clueCell = td('clue', input);
+  // The collection's pairs for the word; the ones accepted for this item with ↩
+  if (c.pairs.length) {
+    const pairs = document.createElement('ul');
+    pairs.className = 'pairs';
+    for (const p of c.pairs) {
+      const li = document.createElement('li');
+      const tag = document.createElement('span');
+      tag.className = `tag ${p.source}`;
+      tag.textContent = SOURCE_NAMES[p.source] || p.source;
+      li.append('באוסף: ', Object.assign(document.createElement('b'), { textContent: p.answer }), ` — ${p.clue} `, tag);
+      if (p.own) {
+        const back = document.createElement('button');
+        back.type = 'button';
+        back.className = 'return';
+        back.textContent = '↩';
+        back.title = 'להוציא את הצמד מהאוסף ולהחזיר את הפריט לבחירה';
+        back.addEventListener('click', () => returnPair(c, p));
+        li.append(back);
+      }
+      pairs.append(li);
+    }
+    clueCell.append(pairs);
+  }
   td('category', c.category);
-  if (c.rejected) { word.readOnly = true; input.readOnly = true; }
+  if (c.status === 'rejected') { word.readOnly = true; input.readOnly = true; }
   const fame = document.createElement('span');
   const bar = document.createElement('span');
   bar.className = 'bar';
@@ -143,7 +174,8 @@ function rowView(c, i) {
     b.addEventListener('click', fn);
     actions.append(b);
   };
-  if (c.rejected) button('↩', 'להחזיר לרשימת הבחירה', () => restore(i));
+  if (c.status === 'rejected') button('↩', 'להחזיר לרשימת הבחירה', () => restore(i));
+  else if (c.status === 'added') button('✔', 'להוסיף לאוסף גם את ההגדרה הזו (Enter)', () => decide(i, true));
   else {
     button('✔', 'להוסיף לאוסף עם ההגדרה הזו (Enter)', () => decide(i, true));
     button('✖', 'לא להוסיף, ולא להציג שוב (Delete)', () => decide(i, false));
@@ -175,8 +207,9 @@ function highlight(scroll = true) {
   if (scroll) tr.scrollIntoView({ block: 'nearest' });
 }
 
-// ✔ (add to the collection) or ✖ (reject); the row leaves the list and the
-// next one becomes current
+// ✔ (add to the collection) or ✖ (reject); in the "open" view the row leaves
+// the list and the next one becomes current; in the "added" view it stays,
+// with the new pair
 async function decide(i, add) {
   const c = list[i];
   if (!c) return;
@@ -185,11 +218,13 @@ async function decide(i, add) {
   try {
     if (add) {
       const { row } = await api({ action: 'accept', word: c.word, answer, clue, category: c.category });
-      all = all.filter((x) => x !== c);
+      c.status = 'added';
+      c.pairs.push({ answer: row.answer, clue: row.clue, source: row.source, own: true });
+      clues.delete(c.word);
       setStatus(`נוסף לאוסף: ${row.answer} — ${row.clue}`, 'ok');
     } else {
       await api({ action: 'reject', answer: c.word, category: c.category });
-      c.rejected = true;
+      c.status = 'rejected';
       setStatus(`נדחה: ${c.word}`, 'ok');
     }
   } catch (e) {
@@ -210,12 +245,29 @@ async function restore(i) {
     setStatus(e.message, 'error');
     return;
   }
-  c.rejected = false;
+  c.status = 'open';
   setStatus(`הוחזר לבחירה: ${c.word}`, 'ok');
   current = i;
   fillCategories();
   render(true);
   highlight();
+}
+
+// ↩ on a pair accepted for the item: out of the collection (not rejected).
+// The list is reloaded, since the pair may show under other items too; with
+// none of its own left the item is back in the "open" view.
+async function returnPair(c, p) {
+  try {
+    await api({ action: 'return', answer: p.answer, clue: p.clue });
+    all = (await api({ action: 'candidates' })).candidates;
+  } catch (e) {
+    setStatus(e.message, 'error');
+    return;
+  }
+  const back = all.find((x) => x.word === c.word && x.category === c.category)?.status === 'open';
+  setStatus(`הוצא מהאוסף: ${p.answer} — ${p.clue}${back ? ' (הפריט חזר לבחירה)' : ''}`, 'ok');
+  fillCategories();
+  render(true);
 }
 
 function setupKeys() {
@@ -228,6 +280,7 @@ function setupKeys() {
       highlight();
     };
     const rejectedView = $('view').value === 'rejected';
+    const addedView = $('view').value === 'added';
     if (e.key === 'ArrowDown') move(current + 1);
     else if (e.key === 'ArrowUp') move(current - 1);
     else if (e.key === 'Home') move(0);
@@ -235,7 +288,7 @@ function setupKeys() {
     else if (rejectedView && (e.key === 'Enter' || e.key === '+')) { e.preventDefault(); restore(current); }
     else if (rejectedView) return;
     else if (e.key === 'Enter' || e.key === '+') { e.preventDefault(); decide(current, true); }
-    else if (e.key === 'Delete' || e.key === '-') { e.preventDefault(); decide(current, false); }
+    else if (!addedView && (e.key === 'Delete' || e.key === '-')) { e.preventDefault(); decide(current, false); }
     else if (e.code === 'KeyE' || e.code === 'KeyN') {
       e.preventDefault();
       const input = $('rows').children[current]?.querySelector(e.code === 'KeyE' ? 'td.clue input' : 'td.word input');
@@ -254,7 +307,7 @@ function setup() {
   new ResizeObserver(fit).observe($('controls'));
   const refilter = () => { setStatus(''); render(); };
   $('category').addEventListener('change', refilter);
-  $('view').addEventListener('change', refilter);
+  $('view').addEventListener('change', () => { fillCategories(); refilter(); });
   $('q').addEventListener('input', refilter);
   $('min-fame').addEventListener('input', () => { $('min-fame-value').textContent = $('min-fame').value; refilter(); });
   // A menu or the slider keeps the focus after a change; give the keys back to the list
