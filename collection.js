@@ -50,7 +50,7 @@ async function load() {
     unwanted = new Set(data.unwanted);
     blocked = new Set(data.blocked);
     suggestions = data.suggestions || {};
-    render();
+    restoreState();
   } catch (e) {
     $('stats').textContent = '';
     setStatus(`לא ניתן לטעון את האוסף: ${e.message}. ` +
@@ -190,6 +190,30 @@ function goBack() {
   tr.scrollIntoView({ block: 'center' });
   tr.classList.add('flash');
   setTimeout(() => tr.classList.remove('flash'), 1600);
+}
+
+// The page's state (filters, the add form, how much is shown and the scroll)
+// is kept for the tab, so going to 🧭 and back finds it as it was
+const STATE_KEY = 'collection-state';
+const KEPT = [...FILTERS, 'new-answer', 'new-clue'];
+
+function saveState() {
+  try {
+    sessionStorage.setItem(STATE_KEY, JSON.stringify({
+      values: Object.fromEntries(KEPT.map((id) => [id, $(id).value])), shown, scroll: window.scrollY,
+    }));
+  } catch { /* storage unavailable: start fresh next time */ }
+}
+
+function restoreState() {
+  let st = null;
+  try { st = JSON.parse(sessionStorage.getItem(STATE_KEY)); } catch { /* ignore */ }
+  if (st) {
+    for (const id of KEPT) if (typeof st.values?.[id] === 'string') $(id).value = st.values[id];
+    shown = Math.max(PAGE, st.shown || PAGE);
+  }
+  render();
+  if (st) window.scrollTo(0, st.scroll || 0);
 }
 
 // A spelling suggestion: ✔ writes the answer that way in all its pairs, ✖ dismisses it for good
@@ -341,6 +365,7 @@ function setup() {
   ['len', 'source', 'state', 'sort'].forEach((id) => $(id).addEventListener('change', () => { shown = PAGE; setStatus(''); render(); }));
   $('back').addEventListener('click', goBack);
   $('more').addEventListener('click', () => { shown += PAGE; render(); });
+  window.addEventListener('pagehide', saveState);
   $('add-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {

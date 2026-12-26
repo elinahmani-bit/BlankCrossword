@@ -49,7 +49,39 @@ async function load() {
     return;
   }
   fillCategories();
-  render();
+  restoreState();
+}
+
+// The page's state (filters, view, how much is shown, the current row and
+// the scroll) is kept for the tab, so going to 📚 and back finds it as it was
+const STATE_KEY = 'candidates-state';
+
+function saveState() {
+  const c = list[current];
+  try {
+    sessionStorage.setItem(STATE_KEY, JSON.stringify({
+      category: $('category').value, view: $('view').value, q: $('q').value, minFame: $('min-fame').value,
+      shown, current: c ? [c.word, c.category] : null, scroll: window.scrollY,
+    }));
+  } catch { /* storage unavailable: start fresh next time */ }
+}
+
+function restoreState() {
+  let st = null;
+  try { st = JSON.parse(sessionStorage.getItem(STATE_KEY)); } catch { /* ignore */ }
+  if (!st) { render(); return; }
+  $('view').value = st.view || 'open';
+  fillCategories();
+  if ([...$('category').options].some((o) => o.value === st.category)) $('category').value = st.category;
+  $('q').value = st.q || '';
+  $('min-fame').value = st.minFame || '0';
+  $('min-fame-value').textContent = $('min-fame').value;
+  list = filtered();
+  const at = st.current ? list.findIndex((c) => c.word === st.current[0] && c.category === st.current[1]) : -1;
+  current = Math.max(0, at);
+  shown = Math.max(PAGE, st.shown || PAGE, Math.ceil((current + 1) / PAGE) * PAGE);
+  render(true);
+  window.scrollTo(0, st.scroll || 0);
 }
 
 const SOURCE_NAMES = { puzzle: 'תשבץ', wikipedia: 'ויקיפדיה', manual: 'ידני', wikidata: 'ויקינתונים' };
@@ -313,6 +345,7 @@ function setup() {
   // A menu or the slider keeps the focus after a change; give the keys back to the list
   for (const id of ['category', 'view', 'min-fame']) $(id).addEventListener('change', () => $(id).blur());
   $('more').addEventListener('click', () => { shown += PAGE; render(true); });
+  window.addEventListener('pagehide', saveState);
   setupKeys();
   load();
 }
