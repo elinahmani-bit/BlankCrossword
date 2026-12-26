@@ -1457,6 +1457,7 @@ function setupDefinitions() {
     if (clueEl) {
       const word = [...entry.querySelectorAll('.def-clue')].indexOf(clueEl);
       selectClue(entry.dataset.kind, index, word);
+      copyClue(clueEl.textContent);
       return;
     }
     selectedClue = null;
@@ -1492,6 +1493,19 @@ function setupDefinitions() {
       showTextRange(entry.span);
     }
   });
+}
+
+// A clicked clue goes to the clipboard too (to paste into a search, a
+// dictionary or a hint site)
+async function copyClue(text) {
+  text = text.trim();
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    setStatus(`📋 הועתק: ${text}`);
+  } catch {
+    setStatus('⚠️ לא ניתן להעתיק ללוח בדפדפן הזה', true);
+  }
 }
 
 // A DOM Range over characters [start, end) of an element's textContent
@@ -1649,7 +1663,7 @@ function renderDefinitionsList() {
           const c = document.createElement('span');
           c.className = 'def-clue';
           c.textContent = clue;
-          c.title = 'לחיצה: בחירה לרמז · לחיצה כפולה: עריכה';
+          c.title = 'לחיצה: בחירה לרמז והעתקה ללוח · לחיצה כפולה: עריכה';
           clues.appendChild(c);
           if (puzzleExtras.solution) return; // generated puzzles aren't imported
           // ✍️ after the active clue: the same as Ctrl+E (hidden on the other clues, by CSS)
