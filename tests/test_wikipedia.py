@@ -32,6 +32,12 @@ class TestSelect(unittest.TestCase):
     ]
     FREQ = {'שלום': 900, 'ספר': 500, 'מראה': 300, 'כהן': 999, 'לוי': 999, 'גן': 999, 'יין': 999, 'חבל': 999}
 
+    def test_category_spelling(self):
+        rows = [{'Category': 'טבע, מדע ורפואה'}, {'Category': 'אישים'}]
+        for name in ('טבע, מדע ורפואה', 'טבע מדע ורפואה', 'טבע_מדע_ורפואה'):
+            self.assertEqual(W.resolve_category(rows, name)[0], 'טבע, מדע ורפואה')
+        self.assertEqual(W.resolve_category(rows, 'טבע'), (None, ['אישים', 'טבע, מדע ורפואה']))
+
     def test_select(self):
         picked = W.select(self.ROWS, 10, self.FREQ, exclude={'חבל'})
         self.assertEqual([(e['answer'], e['title'], e['definition']) for e in picked], [

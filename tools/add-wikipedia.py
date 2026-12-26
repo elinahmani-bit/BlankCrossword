@@ -38,7 +38,12 @@ def main():
         if not os.path.exists(path):
             sys.exit(f'{path} not found ({how})')
     rows = collection.read()
-    entries = W.select(W.read_source(), args.count, W.read_freq(), W.excluded(rows), args.category)
+    source = W.read_source()
+    category, names = W.resolve_category(source, args.category)
+    if not category:
+        sys.exit(f'no category "{args.category}"; the categories are: ' + ' · '.join(f'"{n}"' for n in names))
+    args.category = category
+    entries = W.select(source, args.count, W.read_freq(), W.excluded(rows), category)
     by_len = collections.Counter(len(e['answer']) for e in entries)
     print(f'selected {len(entries)} entries from "{args.category}" '
           f'(by length: {" · ".join(f"{n}: {by_len[n]}" for n in sorted(by_len))})')

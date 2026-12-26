@@ -110,12 +110,24 @@ def append_skipped(entries, path=SKIPPED):
             f.write(f'{answer}\t{clean(reason)}\t{title}\t{today}\n')
 
 
+def category_key(name):
+    """A category name to compare: without punctuation, spaces or underscores,
+    so "טבע מדע ורפואה" and the file name טבע_מדע_ורפואה find "טבע, מדע ורפואה"."""
+    return re.sub(r'[^א-תa-zA-Z0-9]', '', name or '')
+
+
+def resolve_category(rows, name):
+    """The category's name as in the data, or None; and all the names."""
+    names = sorted({r.get('Category', '') for r in rows} - {''})
+    return next((n for n in names if category_key(n) == category_key(name)), None), names
+
+
 def select(rows, count, freq, exclude, category=CATEGORY):
     """The `count` most common new entries of the category:
     [{'answer', 'title', 'definition'}]. rows: dicts from all_categorized.csv."""
     best = {}
     for row in rows:
-        if row.get('Category') != category:
+        if category_key(row.get('Category')) != category_key(category):
             continue
         title, answer = row['Word'].strip(), row['Grid_Format'].strip().translate(FINALS)
         definition = clean(row.get('Definition', ''))
