@@ -22,6 +22,7 @@ document.addEventListener('DOMContentLoaded', () => {
   setupGenerate();
   setupSolving();
   focusCell(0, 0);
+  setupLocalSave();
 });
 
 // ===== Grid Creation =====
@@ -521,7 +522,9 @@ async function restoreFolder() {
   } catch (err) {
     console.warn('Could not read saved folder:', err);
   }
-  updateFolderStatus();
+  // At startup: the folder only if one was chosen, and not over another
+  // message (the local save's "continuing" note); a visitor needs no folder
+  if (dirHandle && !document.getElementById('file-status').textContent) updateFolderStatus();
 }
 
 async function pickFolder() {
@@ -963,6 +966,54 @@ function serializeState() {
     definitions: text,
     ...(puzzleExtras.solution ? { solution: puzzleExtras.solution, generated: puzzleExtras.generated } : {}),
   }, null, 2);
+}
+
+// ===== Local save (in this browser) =====
+// The puzzle is kept in the browser's localStorage while it's being solved:
+// every few seconds when something changed, and when the page is left. On
+// the next visit it's restored, so anyone can stop and resume without a file
+// or a server. (Saving to a file, Ctrl+S, is separate and unchanged.)
+const LOCAL_SAVE_KEY = 'crossword.localSave';
+const LOCAL_SAVE_EVERY = 3000;
+let lastLocalSave = null;
+let localSaveFailed = false;
+
+function localSave() {
+  const state = serializeState();
+  if (state === lastLocalSave) return;
+  try {
+    localStorage.setItem(LOCAL_SAVE_KEY, JSON.stringify({
+      savedAt: Date.now(), name: getLastName(), row: currentRow, col: currentCol, mode, state,
+    }));
+    lastLocalSave = state;
+    localSaveFailed = false;
+  } catch (err) {
+    if (!localSaveFailed) reportError('לא ניתן לשמור את התשבץ בדפדפן', err);
+    localSaveFailed = true;
+  }
+}
+
+function setupLocalSave() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(LOCAL_SAVE_KEY)); } catch { /* none, or unreadable */ }
+  if (saved?.state) {
+    try {
+      restoreState(JSON.parse(saved.state));
+      if (saved.name) setLastName(saved.name);
+      if (saved.mode === 'row' || saved.mode === 'col') { mode = saved.mode; updateModeIndicator(); }
+      if (grid[saved.row]?.[saved.col]) focusCell(saved.row, saved.col);
+      lastLocalSave = serializeState();
+      const when = new Date(saved.savedAt).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' });
+      setStatus(`💾 ממשיכים מהשמירה בדפדפן (${when})`);
+    } catch (err) {
+      console.warn('Could not restore the local save:', err);
+    }
+  } else {
+    lastLocalSave = serializeState();   // a blank page isn't worth saving until something changes
+  }
+  setInterval(localSave, LOCAL_SAVE_EVERY);
+  window.addEventListener('pagehide', localSave);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) localSave(); });
 }
 
 async function loadFromFile(file) {

@@ -299,6 +299,12 @@ a.keys-btn {
   padding-top: 12px;
 }
 
+.keys-note {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: #666;
+}
+
 .keys-table kbd {
   display: inline-block;
   padding: 1px 6px;

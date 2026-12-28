@@ -197,6 +197,7 @@ Puzzles are stored as JSON files in a folder the user chooses — intended to be
 - **Ctrl+O** — lists the `.json` files in the folder, newest first; "ממיקום אחר…" opens any file.
 - Browsers without the API (Firefox, Safari) fall back to download / file upload.
 - Do **not** pick a GNOME Online Accounts (GVFS) mount: its rename semantics are unreliable and can rename unrelated files.
+- **Local save (for everyone, no file or server):** the current puzzle is also kept in the browser's `localStorage` (`crossword.localSave`): the grid, clues and answers as in a file, plus the file name, cursor and direction. It's written every 3 seconds when something changed and when the page is hidden or left, and restored on the next visit ("💾 ממשיכים מהשמירה בדפדפן"). One puzzle per browser and address: starting another (🎲, 🔍, loading a file) replaces it, so a puzzle worth keeping still needs Ctrl+S. The "no folder chosen" note no longer shows at startup, since a visitor needs no folder.
 
 ### File format (version 2)
 
