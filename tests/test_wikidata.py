@@ -68,5 +68,18 @@ class TestStatus(unittest.TestCase):
             })
 
 
+class TestGenericFirst(unittest.TestCase):
+    def test_generic_before_its_variants(self):
+        items = [{'category': 'עופות', 'word': w, 'fame': f} for w, f in
+                 (('חסידה לבנה', 6.8), ('חסידה', 5.9), ('חסידה שחורה', 6.6), ('נשר', 6.0))]
+        items += [{'category': 'ערים', 'word': w, 'fame': f} for w, f in (('באר שבע', 8.6), ('באר', 4.0))]
+        WD.rank_generic_first(items)
+        got = {i['word']: (i['fame'], i['variants']) for i in items}
+        self.assertEqual(got['חסידה'], (6.81, 2))           # just above the best-known variant
+        self.assertEqual(got['חסידה לבנה'], (6.8, 0))
+        self.assertEqual(got['נשר'], (6.0, 0))
+        self.assertEqual(got['באר'], (4.0, 0))              # places: a coincidence, not a generic
+
+
 if __name__ == '__main__':
     unittest.main()

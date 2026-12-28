@@ -172,8 +172,38 @@ def candidates(collection_rows, candidates_path=None, rejected_path=None):
         status = 'added' if own or same_clue else 'rejected' if word_grid in rejected else 'open'
         out.append({**r, 'fame': fame(r['sitelinks'], r['freq'], r['israel']), 'status': status,
                     'pairs': [{**p, 'own': any(p is o for o in own)} for p in found]})
+    rank_generic_first(out)
     out.sort(key=lambda r: -r['fame'])
     return out
+
+
+# People and places whose name starts another's are different things
+# (מיכלאנג'לו, באר → באר שבע): no generic ranking for them
+NOT_GENERIC = {'מדינות', 'ערים', 'נהרות', 'הרים', 'איים', 'סופרים', 'משוררים', 'מלחינים', 'ציירים', 'מדענים'}
+
+
+def rank_generic_first(items):
+    """A generic item before its variants: when an item's name starts
+    another's in the same category (חסידה → חסידה לבנה, דבורת הדבש →
+    דבורת הדבש המערבית), its fame rises just above the best-known
+    variant's. Sets 'variants' (how many) on the generic ones."""
+    by_name = {(r['category'], r['word']): r for r in items}
+    best = {}
+    for r in items:
+        if r['category'] in NOT_GENERIC:
+            continue
+        words = r['word'].split()
+        for n in range(1, len(words)):
+            generic = by_name.get((r['category'], ' '.join(words[:n])))
+            if generic:
+                g = id(generic)
+                count, top = best.get(g, (0, 0))
+                best[g] = (count + 1, max(top, r['fame']))
+    for r in items:
+        count, top = best.get(id(r), (0, 0))
+        r['variants'] = count
+        if count and r['fame'] <= top:
+            r['fame'] = round(top + 0.01, 2)
 
 
 def accept(word, clue, category, answer=None, path=None):

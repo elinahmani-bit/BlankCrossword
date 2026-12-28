@@ -145,8 +145,16 @@ function rowView(c, i) {
   link.href = c.article || `https://he.wikipedia.org/w/index.php?search=${encodeURIComponent(c.word)}`;
   link.target = '_blank';
   link.rel = 'noopener';
-  link.title = c.article ? `הערך "${c.word}" בוויקיפדיה` : `חיפוש "${c.word}" בוויקיפדיה`;
+  link.title = c.article ? `הפסקה הראשונה של הערך "${c.word}" (W); Ctrl+לחיצה: הערך המלא` : `חיפוש "${c.word}" בוויקיפדיה`;
   link.textContent = '🔗';
+  // A click opens the summary under the row; Ctrl/middle click, the page
+  link.addEventListener('click', (e) => {
+    if (!c.article || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    current = i;
+    highlight(false);
+    toggleSummary();
+  });
   wordCell.append(link);
   // The full Wikidata name, when the answer offered is shorter (a person's surname)
   if (gridForm(c.word) !== gridForm(c.answer)) {
@@ -154,6 +162,14 @@ function rowView(c, i) {
     full.className = 'full-name';
     full.textContent = c.word;
     wordCell.append(full);
+  }
+  // A generic item (חסידה): ranked before its variants (חסידה לבנה…)
+  if (c.variants) {
+    const note = document.createElement('div');
+    note.className = 'full-name';
+    note.textContent = `כללי ל-${c.variants} ברשימה`;
+    note.title = 'שם כללי: מדורג לפני הפריטים שמתחילים בו (חסידה לפני חסידה לבנה)';
+    wordCell.append(note);
   }
   const len = td('len', String(gridForm(word.value).length));
   editKeys(word, i);
@@ -196,7 +212,8 @@ function rowView(c, i) {
   bar.className = 'bar';
   bar.style.width = `${Math.round(c.fame * 6)}px`;
   fame.append(bar, String(c.fame));
-  td('fame', fame).title = `ויקיפדיה ב-${c.sitelinks} שפות · ${c.freq ? `${c.freq} הופעות בכתוביות` : 'לא בכתוביות'}`;
+  td('fame', fame).title = `ויקיפדיה ב-${c.sitelinks} שפות · ${c.freq ? `${c.freq} הופעות בכתוביות` : 'לא בכתוביות'}`
+    + (c.variants ? ` · מעל ${c.variants} פריטים שמתחילים בשמו` : '');
   const actions = td('actions', '');
   const button = (text, title, fn) => {
     const b = document.createElement('button');
@@ -234,9 +251,85 @@ function highlight(scroll = true) {
   const rowsEl = $('rows').children;
   for (const tr of rowsEl) tr.classList.remove('current');
   const tr = rowsEl[current];
-  if (!tr) return;
+  if (!tr) { hideSummary(); return; }
   tr.classList.add('current');
   if (scroll) tr.scrollIntoView({ block: 'nearest' });
+  if (!$('summary').hidden) showSummary();   // follows the current row while open
+}
+
+// ----- The article's first paragraph, under the current row -----
+// From Wikipedia's summary service (fetched by the browser, as opening the
+// page would be). Select a few words and "← להגדרה" puts them in the clue.
+const summaries = new Map();   // article title → { title, extract } (or { error })
+
+function articleTitle(c) {
+  return c.article ? c.article.split('/wiki/')[1] || '' : '';
+}
+
+async function fetchSummary(title) {
+  if (summaries.has(title)) return summaries.get(title);
+  let result;
+  try {
+    const res = await fetch(`https://he.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`);
+    if (!res.ok) throw new Error(`שגיאה ${res.status}`);
+    const data = await res.json();
+    result = { title: data.title || title, extract: data.extract || '' };
+  } catch (e) {
+    result = { error: e.message };
+  }
+  summaries.set(title, result);
+  return result;
+}
+
+function toggleSummary() {
+  if (!$('summary').hidden && $('summary').dataset.word === list[current]?.word) hideSummary();
+  else showSummary();
+}
+
+function hideSummary() {
+  $('summary').hidden = true;
+  delete $('summary').dataset.word;
+}
+
+async function showSummary() {
+  const c = list[current];
+  const tr = $('rows').children[current];
+  const box = $('summary');
+  if (!c || !tr) { hideSummary(); return; }
+  box.hidden = false;
+  box.dataset.word = c.word;
+  // Under the row, across the answer and clue columns
+  const row = tr.getBoundingClientRect();
+  const clue = tr.querySelector('td.clue').getBoundingClientRect();
+  box.style.top = `${row.bottom + window.scrollY + 4}px`;
+  box.style.right = `${document.documentElement.clientWidth - row.right + 40}px`;
+  box.style.width = `${Math.max(360, row.right - clue.left - 40)}px`;
+  const title = articleTitle(c);
+  $('summary-link').href = c.article || `https://he.wikipedia.org/w/index.php?search=${encodeURIComponent(c.word)}`;
+  $('summary-title').textContent = c.word;
+  if (!title) { $('summary-text').textContent = 'אין ערך בוויקיפדיה העברית'; return; }
+  $('summary-text').textContent = 'טוען…';
+  const data = await fetchSummary(title);
+  if (box.dataset.word !== c.word) return;    // moved on meanwhile
+  $('summary-title').textContent = data.title || c.word;
+  $('summary-text').textContent = data.error ? `לא ניתן לטעון את התקציר (${data.error})` : (data.extract || 'אין תקציר');
+}
+
+// "← להגדרה": the words selected in the summary become the clue
+function selectionToClue() {
+  const sel = window.getSelection();
+  const text = sel && $('summary-text').contains(sel.anchorNode) ? sel.toString().replace(/\s+/g, ' ').trim() : '';
+  if (!text) { setStatus('סמנו בתקציר את המילים להגדרה', 'error'); return; }
+  const c = list[current];
+  const input = $('rows').children[current]?.querySelector('td.clue input');
+  if (!c || !input) return;
+  input.value = text;
+  clues.set(c.word, text);
+  input.focus();
+  input.setSelectionRange(text.length, text.length);
+  const answer = gridForm(answers.get(c.word) ?? c.answer);
+  if (answer.length >= 2 && gridForm(text).includes(answer)) setStatus('⚠️ ההגדרה מכילה את התשובה: ערכו אותה לפני ההוספה', 'error');
+  else setStatus('ההגדרה הוחלפה בטקסט שסומן (Enter להוספה, אפשר לערוך)', 'info');
 }
 
 // ✔ (add to the collection) or ✖ (reject); in the "open" view the row leaves
@@ -313,6 +406,8 @@ function setupKeys() {
     };
     const rejectedView = $('view').value === 'rejected';
     const addedView = $('view').value === 'added';
+    if (e.code === 'KeyW') { e.preventDefault(); toggleSummary(); return; }
+    if (e.key === 'Escape' && !$('summary').hidden) { e.preventDefault(); hideSummary(); return; }
     if (e.key === 'ArrowDown') move(current + 1);
     else if (e.key === 'ArrowUp') move(current - 1);
     else if (e.key === 'Home') move(0);
@@ -346,6 +441,14 @@ function setup() {
   for (const id of ['category', 'view', 'min-fame']) $(id).addEventListener('change', () => $(id).blur());
   $('more').addEventListener('click', () => { shown += PAGE; render(true); });
   window.addEventListener('pagehide', saveState);
+  // The summary: keep the selection when the button is pressed; close on a click elsewhere
+  $('summary-use').addEventListener('mousedown', (e) => e.preventDefault());
+  $('summary-use').addEventListener('click', selectionToClue);
+  $('summary-close').addEventListener('click', hideSummary);
+  document.addEventListener('mousedown', (e) => {
+    if (!$('summary').hidden && !e.target.closest('#summary, td.word a')) hideSummary();
+  });
+  window.addEventListener('resize', () => { if (!$('summary').hidden) showSummary(); });
   setupKeys();
   load();
 }

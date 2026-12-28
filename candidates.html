@@ -50,6 +50,14 @@
     .tag.puzzle { background: #dbeafe; color: #1e40af; } .tag.wikipedia { background: #fef3c7; color: #92400e; }
     .tag.manual { background: #dcfce7; color: #166534; } .tag.wikidata { background: #ede9fe; color: #5b21b6; }
     ul.pairs button.return { font-size: 12px; padding: 0 6px; margin-inline-start: 4px; }
+    #summary { position: absolute; z-index: 5; background: #fff; border: 1px solid var(--line); border-radius: 10px;
+               box-shadow: 0 8px 24px rgba(15, 23, 42, .18); padding: 12px 14px; line-height: 1.6; }
+    #summary[hidden] { display: none; }
+    #summary h3 { margin: 0 0 6px; font-size: 15px; }
+    #summary-text { color: var(--text); max-height: 14em; overflow-y: auto; user-select: text; }
+    #summary .summary-actions { display: flex; gap: 10px; align-items: center; margin-top: 8px; font-size: 14px; }
+    #summary .summary-actions a { color: var(--blue); text-decoration: none; }
+    #summary .summary-actions .spacer { flex: 1; }
     td.category { white-space: nowrap; width: 1%; color: var(--muted); font-size: 13px; }
     td.fame { white-space: nowrap; width: 1%; color: var(--muted); font-size: 13px; }
     .bar { display: inline-block; height: 8px; border-radius: 4px; background: #93c5fd; vertical-align: middle; margin-inline-end: 6px; }
@@ -78,7 +86,7 @@
         </select></label>
         <span class="hint">
           <kbd>↑</kbd> <kbd>↓</kbd> מעבר · <kbd>Enter</kbd> או <kbd>+</kbd> הוספה לאוסף · <kbd>Delete</kbd> או <kbd>-</kbd> דחייה ·
-          <kbd>N</kbd> עריכת התשובה (נחל שורק ← שורק) · <kbd>E</kbd> עריכת ההגדרה (<kbd>Enter</kbd> מוסיף, <kbd>Esc</kbd> חוזר) · המוכרות: בכמה שפות יש לערך ויקיפדיה, ועד כמה המילה נפוצה בעברית
+          <kbd>N</kbd> עריכת התשובה (נחל שורק ← שורק) · <kbd>W</kbd> או 🔗 תקציר הערך (סמנו מילים ← להגדרה) · <kbd>E</kbd> עריכת ההגדרה (<kbd>Enter</kbd> מוסיף, <kbd>Esc</kbd> חוזר) · המוכרות: בכמה שפות יש לערך ויקיפדיה, ועד כמה המילה נפוצה בעברית
         </span>
       </div>
       <div id="status" role="status" aria-live="polite"></div>
@@ -88,7 +96,17 @@
       <tbody id="rows"></tbody>
     </table>
     <button id="more" hidden></button>
+    <div id="summary" hidden role="dialog" aria-label="תקציר הערך">
+      <h3 id="summary-title"></h3>
+      <div id="summary-text"></div>
+      <div class="summary-actions">
+        <button type="button" id="summary-use" title="המילים שסימנתם בתקציר יהיו ההגדרה">← להגדרה</button>
+        <a id="summary-link" target="_blank" rel="noopener">לערך המלא ↗</a>
+        <span class="spacer"></span>
+        <button type="button" id="summary-close" title="סגירה (Esc)">✖</button>
+      </div>
+    </div>
   </main>
-  <script src="candidates.js?v=fa6e235e"></script>
+  <script src="candidates.js?v=2890dcc3"></script>
 </body>
 </html>
