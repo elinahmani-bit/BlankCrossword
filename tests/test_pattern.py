@@ -112,9 +112,12 @@ class TestNewspaper(unittest.TestCase):
     def test_limits_fit_most_newspaper_puzzles(self):
         """The limits describe a typical puzzle (they were measured on the first
         31), so a new puzzle may fall outside them (e.g. 2025-02-21: 58 words).
-        Most must still fit, or the limits no longer describe the newspaper."""
+        Most must still fit, or the limits no longer describe the newspaper.
+        Undercrossed words aren't checked: that limit (0) is our own rule, against
+        ambiguous answers (גאז / ראפ), stricter than the newspaper on purpose."""
         patterns = newspaper_patterns()
-        outside = [(name, P.limit_problems(p)) for name, p in patterns if P.limit_problems(p)]
+        measured = {**P.NEWSPAPER_LIMITS, 'undercrossed': (0, float('inf'))}
+        outside = [(name, P.limit_problems(p, measured)) for name, p in patterns if P.limit_problems(p, measured)]
         self.assertLessEqual(len(outside), len(patterns) // 10, outside)
 
 
