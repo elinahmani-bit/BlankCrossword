@@ -840,6 +840,34 @@ a.keys-btn {
   display: inline;
 }
 
+.def-length {
+  display: none;
+  margin-inline-start: 4px;
+  padding: 0 3px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.2;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+
+.def-clue.active + .def-length {
+  display: inline;
+}
+
+.def-length:hover {
+  border-color: #90caf9;
+  background: white;
+}
+
+/* A revealed length (📏), after the clue: an addition, not part of it */
+.def-shape {
+  color: #888;
+  font-size: 0.85em;
+}
+
 .def-answers:hover {
   border-color: #90caf9;
   background: white;

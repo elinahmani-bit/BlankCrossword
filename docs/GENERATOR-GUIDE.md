@@ -178,7 +178,7 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | Task | Steps |
 |---|---|
 | **First setup** (or a new computer) | copy `data/` from the old computer (the collection, with your edits, lives only there), or start fresh with `tools/build.sh` → `./startHint.sh` |
-| **Generate a puzzle** | `./startHint.sh` → open http://127.0.0.1:8765 → 🎲 צור תשבץ (a few seconds) → Ctrl+S to keep it, including its solution. Hovering over a clue shows its source (תשבץ and the puzzle's date, ויקיפדיה, ויקינתונים and the category, נוסף ידנית), never a name that could give the answer away |
+| **Generate a puzzle** | `./startHint.sh` → open http://127.0.0.1:8765 → 🎲 צור תשבץ (a few seconds) → Ctrl+S to keep it, including its solution. Hovering over a clue shows its source (תשבץ and the puzzle's date, ויקיפדיה, ויקינתונים and the category, נוסף ידנית), never a name that could give the answer away. **📏** (after the active clue, the "📏 אורך" button, or Ctrl+I) reveals the answer's length and words, printed-crossword style after the clue: (4), (2,4), (2-6); the helper sends each clue's shape from the answer as written in the collection, and it's saved with the puzzle |
 | **Check / reveal** | ✔ בדוק marks wrong cells in red · 🔤 גלה אות · 📖 גלה מילה (undoable) |
 | **Drop a bad answer** | cursor on it → 👎 → confirm |
 | **Add newly solved puzzles** | save them in ~/Insync/Crosswords → `tools/build.sh` (imports only the new ones; no restart needed) |

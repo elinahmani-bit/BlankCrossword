@@ -662,6 +662,9 @@ function setupShortcuts() {
     } else if (ctrl && !e.altKey && !e.shiftKey && e.code === 'KeyE' && !editing) {
       e.preventDefault();
       editActiveAnswers();
+    } else if (ctrl && !e.altKey && !e.shiftKey && e.code === 'KeyI' && !editing && puzzleExtras.solution) {
+      e.preventDefault();
+      revealSelectedShape();
     } else if (ctrl && e.code === 'Delete' && !editing) {
       e.preventDefault();
       cleanPuzzle();
@@ -1255,7 +1258,7 @@ async function generatePuzzle() {
       grid: Array(ROWS).fill(EMPTY_CHAR.repeat(COLS)),
       definitions: data.definitions,
       solution: data.solution,
-      generated: { seed: data.seed, date, sources: data.sources || {} },
+      generated: { seed: data.seed, date, sources: data.sources || {}, shapes: data.shapes || {}, revealed: [] },
     });
     // Save suggests a new name, so the previous puzzle's file isn't overwritten
     setLastName(`generated-${date}-${data.seed}.json`);
@@ -1371,6 +1374,61 @@ function revealLetter() {
   setStatus(n ? (black ? '🔤 זה תא שחור' : '🔤 האות נחשפה') : '🔤 התא כבר נכון');
 }
 
+// ----- 📏 The answer's length and number of words (generated puzzles) -----
+// "4", "2,4" (two words), "2-6" (hyphenated), sent by the helper with the
+// puzzle; for a puzzle generated before that, the length from the solution.
+function clueShape(kind, line, k) {
+  const shape = puzzleExtras.generated?.shapes?.[`${kind}|${line}|${k}`];
+  if (shape) return { shape, words: true };
+  if (!puzzleExtras.solution) return null;
+  // The k-th word of the line in the solution (words of 2+ letters, in order)
+  const letters = Array.from({ length: kind === 'row' ? COLS : ROWS },
+    (_, p) => (kind === 'row' ? solutionAt(line, p) : solutionAt(p, line)) !== BLACK_CHAR);
+  const lengths = [];
+  let run = 0;
+  for (const isLetter of [...letters, false]) {
+    if (isLetter) run++;
+    else { if (run >= 2) lengths.push(run); run = 0; }
+  }
+  return lengths[k] ? { shape: String(lengths[k]), words: false } : null;
+}
+
+// As shown in a right-to-left line: "2,4" alone would read as one number,
+// left to right, so the first word's count (2) must be kept on the right
+function displayShape(shape) {
+  return shape.replace(/[,-]/g, (m) => `\u200F${m}\u200F`);
+}
+
+function describeShape({ shape, words }) {
+  const parts = shape.split(/[,-]/).map(Number);
+  const total = parts.reduce((a, b) => a + b, 0);
+  if (!words) return `${total} אותיות (מספר המילים לא ידוע בתשבץ שנוצר לפני התוספת)`;
+  if (parts.length === 1) return `${total} אותיות, מילה אחת`;
+  return `${parts.length} מילים, ${total} אותיות${shape.includes('-') ? ' (עם מקף)' : ''}`;
+}
+
+function revealShape(kind, line, k) {
+  if (!puzzleExtras.solution) return;
+  const shape = clueShape(kind, line, k);
+  if (!shape) { setStatus('📏 האורך לא ידוע', true); return; }
+  const g = puzzleExtras.generated || (puzzleExtras.generated = {});
+  const key = `${kind}|${line}|${k}`;
+  g.revealed = [...new Set([...(g.revealed || []), key])];
+  renderDefinitionsList();
+  updateActiveDefinition();
+  setStatus(`📏 (${displayShape(shape.shape)}): ${describeShape(shape)}`);
+}
+
+// Ctrl+I and the "📏 אורך" button: the selected clue (clicked, or under the cursor)
+function revealSelectedShape() {
+  if (!puzzleExtras.solution) return;
+  const kind = mode === 'row' ? 'row' : 'col';
+  const line = kind === 'row' ? currentRow : currentCol;
+  const k = targetWordIndex(kind, line, lineCells(kind, line), kind === 'row' ? currentCol : currentRow);
+  if (k < 0) { setStatus('📏 בחרו הגדרה ברשימה, או הציבו את הסמן על מילה', true); return; }
+  revealShape(kind, line, k);
+}
+
 // The solution's word through the cursor: in the current mode, or the other
 // direction if the cell has no word that way. Includes the black cells at
 // its ends (they are part of what a blank crossword hides).
@@ -1457,7 +1515,7 @@ async function sendUnwanted(word) {
 }
 
 function setupSolving() {
-  const actions = { 'check-btn': checkPuzzle, 'reveal-letter-btn': revealLetter, 'reveal-word-btn': revealWord };
+  const actions = { 'check-btn': checkPuzzle, 'reveal-length-btn': revealSelectedShape, 'reveal-letter-btn': revealLetter, 'reveal-word-btn': revealWord };
   for (const [id, action] of Object.entries(actions)) {
     document.getElementById(id).addEventListener('click', () => {
       action();
@@ -1500,6 +1558,12 @@ function setupDefinitions() {
     const entry = e.target.closest('.def-entry');
     if (!entry) return;
     const index = Number(entry.dataset.index);
+    const lengthBtn = e.target.closest('.def-length');
+    if (lengthBtn) {
+      revealShape(entry.dataset.kind, index, Number(lengthBtn.dataset.clue));
+      refocusGrid();
+      return;
+    }
     const answersBtn = e.target.closest('.def-answers');
     if (answersBtn) {
       const kind = entry.dataset.kind;
@@ -1532,7 +1596,7 @@ function setupDefinitions() {
   // selected stretch, e.g. "ר." for "ד.")
   list.addEventListener('dblclick', (e) => {
     const entryEl = e.target.closest('.def-entry');
-    if (!entryEl || !parsedDefs || e.target.closest('.def-clue.editing, .def-answers')) return;
+    if (!entryEl || !parsedDefs || e.target.closest('.def-clue.editing, .def-answers, .def-length')) return;
     const kind = entryEl.dataset.kind;
     const entry = (kind === 'row' ? parsedDefs.rows : parsedDefs.cols)[Number(entryEl.dataset.index)];
     if (entry.missing) {
@@ -1723,7 +1787,30 @@ function renderDefinitionsList() {
           c.title = (source ? `מקור: ${source}\n` : '') + 'לחיצה: בחירה לרמז והעתקה ללוח'
             + (puzzleExtras.solution ? '' : ' · לחיצה כפולה: עריכה');
           clues.appendChild(c);
-          if (puzzleExtras.solution) return; // generated puzzles aren't imported
+          if (puzzleExtras.solution) {
+            // Generated puzzles aren't imported (no ✍️); 📏 after the active
+            // clue reveals its length, which then stays shown after the clue
+            const key = `${kind}|${i}|${k}`;
+            if (puzzleExtras.generated?.revealed?.includes(key)) {
+              const shape = clueShape(kind, i, k);
+              if (shape) {
+                const tag = document.createElement('span');
+                tag.className = 'def-shape';
+                tag.textContent = ` (${displayShape(shape.shape)})`;
+                tag.title = describeShape(shape);
+                clues.appendChild(tag);
+              }
+            } else {
+              const len = document.createElement('button');
+              len.type = 'button';
+              len.className = 'def-length';
+              len.dataset.clue = String(k);
+              len.textContent = '📏';
+              len.title = 'אורך התשובה ומספר המילים (Ctrl+I)';
+              clues.appendChild(len);
+            }
+            return;
+          }
           // ✍️ after the active clue: the same as Ctrl+E (hidden on the other clues, by CSS)
           const btn = document.createElement('button');
           btn.type = 'button';

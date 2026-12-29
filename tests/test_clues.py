@@ -76,6 +76,19 @@ class TestSources(unittest.TestCase):
                          {'row|0|0': 'תשבץ 2025-03-07', 'row|0|1': 'ויקיפדיה'})
 
 
+class TestShapes(unittest.TestCase):
+    def test_shape(self):
+        for answer, shape in (('דודו', '4'), ('קב ונקי', '2,4'), ('בן-גוריון', '2-6'), ('צה"ל', '3'),
+                              ("ג'מייקה", '6'), ('תל אביב-יפו', '2,4-3'), ('בן - גוריון', '2-6')):
+            self.assertEqual(C.shape(answer), shape, answer)
+
+    def test_clue_shapes(self):
+        rows = [{'answer': 'קב ונקי', 'clue': 'עשיר', 'source': 'puzzle', 'where': 'x'}]
+        filled = {slot('row', 0, 0, 'קבונקי'): 'קבונקי', slot('row', 0, 7, 'אבג'): 'אבג'}
+        clues = {s: ('עשיר' if w == 'קבונקי' else 'לא באוסף') for s, w in filled.items()}
+        self.assertEqual(C.clue_shapes(filled, clues, C.written_index(rows)), {'row|0|0': '2,4', 'row|0|1': '3'})
+
+
 class TestDefinitionsText(unittest.TestCase):
     def test_layout(self):
         clues = {

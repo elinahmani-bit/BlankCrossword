@@ -71,17 +71,54 @@ def source_index(rows):
     return index
 
 
-def clue_sources(filled, clues, sources):
-    """{'row|line|k': source label} for the k-th clue of each line, in the
-    order definitions_text writes them (the app keys its list the same way)."""
-    out, count = {}, {}
+def keyed_slots(clues):
+    """('row|line|k', slot) for the k-th clue of each line, in the order
+    definitions_text writes them (the app keys its list the same way)."""
+    count = {}
     for slot in ordered_slots(clues):
         k = count.get((slot.kind, slot.line), 0)
         count[(slot.kind, slot.line)] = k + 1
+        yield f'{slot.kind}|{slot.line}|{k}', slot
+
+
+def clue_sources(filled, clues, sources):
+    """{'row|line|k': source label}"""
+    out = {}
+    for key, slot in keyed_slots(clues):
         label = sources.get((filled[slot], clues[slot]))
         if label:
-            out[f'{slot.kind}|{slot.line}|{k}'] = label
+            out[key] = label
     return out
+
+
+def shape(answer):
+    """The answer's letter counts as printed crosswords give them: "4", "2,4"
+    for two words (קב ונקי), "2-6" for a hyphenated name (בן-גוריון). Geresh
+    and quotes don't count (צה"ל → "3")."""
+    words = re.findall(r'[א-ת]+|[-־]', re.sub(r'[^א-ת\s\-־]', '', answer))
+    out = ''
+    for part in words:
+        if part in '-־':
+            out = out.rstrip(',') + '-'
+        else:
+            out += ('' if not out or out.endswith('-') else ',') + str(len(part))
+    return out.strip(',-')
+
+
+def written_index(rows):
+    """{(answer as in the grid, clue): the answer as written} from collection
+    rows (קב ונקי for קבונקי); the first row of a pair wins."""
+    from .collection import grid_form
+    index = {}
+    for row in rows:
+        index.setdefault((grid_form(row['answer']), row['clue']), row['answer'])
+    return index
+
+
+def clue_shapes(filled, clues, written):
+    """{'row|line|k': shape} for every clue (an answer missing from the index:
+    its length)"""
+    return {key: shape(written.get((filled[slot], clues[slot]), filled[slot])) for key, slot in keyed_slots(clues)}
 
 
 def pick_clues(filled, index, rng=None):

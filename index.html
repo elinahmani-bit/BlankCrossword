@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>תשבץ ריק - דף עבודה</title>
-  <link rel="stylesheet" href="style.css?v=cbb53e51">
+  <link rel="stylesheet" href="style.css?v=1273e1eb">
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 </head>
 <body>
@@ -60,6 +60,7 @@
         </div>
         <div id="solve-buttons" class="solve-buttons" hidden>
           <button id="check-btn" class="file-btn save-btn" title="בדיקה מול הפתרון: אותיות ותאים שחורים שגויים מסומנים באדום">✔ בדוק</button>
+          <button id="reveal-length-btn" class="file-btn load-btn" title="אורך התשובה ומספר המילים של ההגדרה הנבחרת (Ctrl+I)">📏 אורך</button>
           <button id="reveal-letter-btn" class="file-btn load-btn" title="גילוי התא שתחת הסמן">🔤 גלה אות</button>
           <button id="reveal-word-btn" class="file-btn load-btn" title="גילוי המילה שתחת הסמן (בכיוון המצב), כולל התאים השחורים שבקצותיה">📖 גלה מילה</button>
           <!-- button id="unwanted-btn" class="file-btn load-btn" title="המילה שתחת הסמן לא מתאימה לתשבץ: הוספתה לרשימת המילים הלא רצויות (tools/unwanted-words), כך שלא תופיע בתשבצים הבאים">👎</button -->
@@ -153,6 +154,7 @@
         <tr><td><kbd dir="ltr">Ctrl+O</kbd></td><td>טעינה</td></tr>
         <tr id="keys-folder-row"><td><kbd dir="ltr">Ctrl+Shift+O</kbd></td><td>בחירת תיקיית השמירה</td></tr>
         <tr><td><kbd dir="ltr">Ctrl+E</kbd></td><td>תשובות לאוסף להגדרה הפעילה (גם ✍️ שליד ההגדרה): כתיב מלא יותר, או כמה תשובות</td></tr>
+        <tr><td><kbd dir="ltr">Ctrl+I</kbd></td><td>בתשבץ שנוצר (🎲): אורך התשובה ומספר המילים של ההגדרה הנבחרת (גם 📏 שליד ההגדרה)</td></tr>
         <tr><td><kbd dir="ltr">Ctrl+Delete</kbd></td><td>ניקוי התשבץ: כל האותיות והתאים השחורים (ההגדרות נשארות; ניתן לבטל)</td></tr>
         <tr class="keys-gap"><td>לחיצה על הגדרה</td><td>בחירתה (לרמז) והעתקתה ללוח</td></tr>
         <tr><td>לחיצה כפולה על הגדרה</td><td>עריכתה (תיקון שגיאת זיהוי; לא בתשבץ שנוצר)</td></tr>
@@ -167,6 +169,6 @@
   </dialog>
 
   <script src="definitions.js?v=10240ef2"></script>
-  <script src="app.js?v=6763e56c"></script>
+  <script src="app.js?v=b6926f51"></script>
 </body>
 </html>

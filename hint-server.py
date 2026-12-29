@@ -180,6 +180,7 @@ def ask_claude(clue, pattern, anchor, lengths):
 _words = None          # WordList of the collection's answers
 _clue_index = None     # {answer: [clue, ...]}
 _sources = {}         # {(answer, clue): where it came from} (see clues.source_index)
+_written = {}         # {(answer, clue): the answer as written} (for the 📏 hint's shape)
 _collection_stamp = None
 _words_lock = threading.Lock()
 _generate_lock = threading.Lock()   # one generation at a time
@@ -204,6 +205,8 @@ def word_list():
             _words, _clue_index, _collection_stamp = words, gen_clues.clue_index(rows), stamp
             _sources.clear()
             _sources.update(gen_clues.source_index(rows))
+            _written.clear()
+            _written.update(gen_clues.written_index(rows))
             print(f'collection: {len(words.position)} answers loaded', file=sys.stderr)
         return _words
 
@@ -218,6 +221,7 @@ def generate_puzzle(seed):
     return {
         'definitions': gen_clues.definitions_text(clues),
         'sources': gen_clues.clue_sources(filled, clues, _sources),
+        'shapes': gen_clues.clue_shapes(filled, clues, _written),
         'solution': gen_fill.solution_rows(pattern, filled),
         'seed': seed,
         'seconds': round(time.monotonic() - start, 1),
