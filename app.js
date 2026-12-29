@@ -2152,12 +2152,26 @@ function selectClue(kind, index, word) {
   selectedClue = { kind, index, word };
   mode = kind;
   updateModeIndicator();
-  // Jump to the word's first cell if its position is known, else the line start
+  // Jump to the word's first cell if its position is known; else to a cell
+  // that can be the word's (not the line start: that cell certainly belongs to
+  // the first clue, so syncSelectedClue would drop this selection at once)
   const cells = lineCells(kind, index);
-  const loc = locateClue(kind, index, cells, wordRuns(cells), clueCountOf(kind, index), word);
-  const start = loc && !loc.inner.start ? loc.run.start : 0;
+  const count = clueCountOf(kind, index);
+  const loc = locateClue(kind, index, cells, wordRuns(cells), count, word);
+  const start = loc && !loc.inner.start ? loc.run.start : possibleCell(kind, index, cells, count, word);
   if (kind === 'row') focusCell(index, start);
   else focusCell(start, index);
+}
+
+// The first cell of the line that certainly belongs to clue `word`, else the
+// first that may (no clue certain there); the line start if there's neither
+function possibleCell(kind, index, cells, count, word) {
+  const open = (p) => !cells[p].classList.contains('black');
+  const owners = cells.map((_, p) => (open(p) ? clueIndexAt(kind, index, cells, p, count) : -2));
+  const own = owners.indexOf(word);
+  if (own >= 0) return own;
+  const maybe = owners.indexOf(-1);
+  return maybe >= 0 ? maybe : 0;
 }
 
 // Drop the selection when the cursor leaves its line, or moves onto a word
