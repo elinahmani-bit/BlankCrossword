@@ -338,8 +338,228 @@ async function setUnwanted(answer, on) {
   }
 }
 
+// ===== 🧩 Expanding the collection =====
+// The "🧩 להרחבה" view lists clues that name a category (one row per clue,
+// with its answers), most answers first. 🔎 asks the helper (Claude, then a
+// Hebrew Wikipedia check) for more answers; the ticked ones are added with
+// the same clue. ✔ סיימתי takes a clue out of the list (data/expand-done.tsv).
+let expandClues = null;          // [{clue, answers}] from the helper, or null before loading
+const panels = new Map();        // clue → { loading, suggestions, note, seen, ticked: Set, error }
+
+async function loadExpandable() {
+  try {
+    expandClues = (await api({ action: 'expandable' })).clues;
+  } catch (e) {
+    expandClues = [];
+    setStatus(`לא ניתן לטעון: ${e.message}`, 'error');
+  }
+  render();
+}
+
+function expandFiltered() {
+  const q = $('q').value.trim();
+  const qAnswer = gridForm(q);
+  const pattern = regular($('pattern').value.replace(/\s/g, ''));
+  const patternRe = pattern ? new RegExp('^' + pattern.replace(/[^א-ת]/g, '.') + '$') : null;
+  const len = Number($('len').value) || 0;
+  return (expandClues || []).filter((e) => {
+    const grids = e.answers.map(gridForm);
+    if (q && !e.clue.includes(q) && !(qAnswer && grids.some((g) => g.includes(qAnswer)))) return false;
+    if (patternRe && !grids.some((g) => patternRe.test(g))) return false;
+    if (len && !grids.some((g) => g.length === len)) return false;
+    return true;
+  });
+}
+
+function expandRow(e) {
+  const tr = document.createElement('tr');
+  tr.className = 'expand-row' + (e.done ? ' visited' : '');
+  const td = document.createElement('td');
+  td.colSpan = 6;
+  const head = document.createElement('div');
+  head.className = 'expand-head';
+  const clue = document.createElement('b');
+  clue.textContent = e.clue;
+  const count = document.createElement('span');
+  count.className = 'expand-count';
+  count.textContent = `${e.answers.length} ${e.answers.length === 1 ? 'תשובה' : 'תשובות'}`;
+  const actions = document.createElement('span');
+  actions.className = 'actions';
+  const panel = panels.get(e.clue);
+  actions.append(
+    button(panel ? '✖ סגירה' : '🔎 עוד תשובות', panel ? 'סגירת ההצעות' : 'הצעות לתשובות נוספות להגדרה (Claude, ובדיקה בוויקיפדיה)',
+      () => { if (panels.has(e.clue)) panels.delete(e.clue); else suggest(e, []); render(); }),
+    e.done
+      ? button('↩ לא נבדקה', 'להחזיר את ההגדרה למקומה ברשימה, בלי הסימון', () => markDone(e, false))
+      : button('✔ סיימתי', 'לסמן שההגדרה נבדקה: היא עוברת לסוף הרשימה, עם התאריך (אפשר לחזור אליה)', () => markDone(e, true)),
+  );
+  head.append(clue, count);
+  if (e.done) {
+    const badge = document.createElement('span');
+    badge.className = 'tag visited-tag';
+    badge.textContent = `✔ נבדקה ${e.done.split('-').reverse().join('.')}`;
+    head.append(badge);
+  }
+  head.append(actions);
+  const answers = document.createElement('div');
+  answers.className = 'expand-answers';
+  e.answers.forEach((a) => {
+    const t = document.createElement('span');
+    t.className = 'tag answer-tag';
+    t.textContent = a;
+    answers.append(t);
+  });
+  td.append(head, answers);
+  if (panel) td.append(panelView(e, panel));
+  tr.append(td);
+  return tr;
+}
+
+function panelView(e, panel) {
+  const box = document.createElement('div');
+  box.className = 'expand-panel';
+  if (panel.loading) {
+    box.textContent = '⏳ מחפש תשובות נוספות… (עד דקה)';
+    return box;
+  }
+  if (panel.error) {
+    box.textContent = panel.error;
+    box.classList.add('error');
+    return box;
+  }
+  if (!panel.suggestions.length) {
+    box.textContent = 'לא נמצאו תשובות נוספות' + (panel.note ? ` (${panel.note})` : '');
+  }
+  const list = document.createElement('ul');
+  panel.suggestions.forEach((s) => {
+    const li = document.createElement('li');
+    if (!s.article) li.className = 'doubtful';
+    const label = document.createElement('label');
+    const box2 = document.createElement('input');
+    box2.type = 'checkbox';
+    box2.checked = panel.ticked.has(s.answer);
+    box2.addEventListener('change', () => {
+      if (box2.checked) panel.ticked.add(s.answer); else panel.ticked.delete(s.answer);
+      render();
+    });
+    const name = document.createElement('span');
+    name.className = 'answer';
+    name.textContent = s.answer;
+    const len = document.createElement('span');
+    len.className = 'len';
+    len.textContent = ` (${s.length})`;
+    label.append(box2, name, len);
+    li.append(label);
+    if (s.article) {
+      const link = document.createElement('a');
+      link.href = `https://he.wikipedia.org/wiki/${encodeURIComponent(s.article.replace(/ /g, '_'))}`;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.textContent = '🔗';
+      link.title = `ויקיפדיה: ${s.article}`;
+      li.append(' ', link);
+    } else {
+      const q = document.createElement('span');
+      q.className = 'doubt';
+      q.textContent = ' ? אין ערך בוויקיפדיה';
+      li.append(q);
+    }
+    if (s.clues.length) {
+      const other = document.createElement('span');
+      other.className = 'other-clues';
+      other.textContent = ` · באוסף: ${s.clues.join(' / ')}`;
+      li.append(other);
+    }
+    list.append(li);
+  });
+  box.append(list);
+  if (panel.note && panel.suggestions.length) {
+    const note = document.createElement('div');
+    note.className = 'expand-note';
+    note.textContent = panel.note;
+    box.append(note);
+  }
+  const buttons = document.createElement('div');
+  buttons.className = 'expand-buttons';
+  const add = button(`➕ הוסף מסומנות (${panel.ticked.size})`, 'הוספת התשובות המסומנות לאוסף, עם ההגדרה הזו', () => addTicked(e, panel));
+  add.disabled = !panel.ticked.size;
+  buttons.append(add, button('🔎 עוד', 'הצעות נוספות (בלי לחזור על אלה)', () => {
+    suggest(e, [...panel.seen]);
+    render();
+  }));
+  box.append(buttons);
+  return box;
+}
+
+async function suggest(e, seen) {
+  const panel = { loading: true, suggestions: [], note: '', seen: new Set(seen), ticked: new Set() };
+  panels.set(e.clue, panel);
+  try {
+    const data = await api({ action: 'expand', clue: e.clue, seen });
+    panel.suggestions = data.suggestions;
+    panel.note = data.note || '';
+    data.suggestions.forEach((x) => {
+      panel.seen.add(x.answer);
+      if (x.article && !x.clues.length) panel.ticked.add(x.answer);   // new words with an article; already in the collection: unticked
+    });
+    setStatus(`🔎 ${e.clue}: ${data.suggestions.length} הצעות · עלות $${(data.cost || 0).toFixed(3)}`, 'ok');
+  } catch (err) {
+    panel.error = err.message;
+  }
+  panel.loading = false;
+  if (panels.get(e.clue) === panel) render();
+}
+
+async function addTicked(e, panel) {
+  const answers = panel.suggestions.map((x) => x.answer).filter((a) => panel.ticked.has(a));
+  try {
+    const { rows: added } = await api({ action: 'add', answer: answers.join(', '), clue: e.clue });
+    rows.push(...added);
+    e.answers.push(...added.map((x) => x.answer));
+    panels.delete(e.clue);
+    sortExpand();
+    setStatus(`נוספו ל"${e.clue}": ${added.map((x) => x.answer).join(', ')}`, 'ok');
+    render();
+  } catch (err) {
+    setStatus(err.message, 'error');
+  }
+}
+
+function sortExpand() {
+  expandClues.sort((a, b) => Boolean(a.done) - Boolean(b.done) || b.answers.length - a.answers.length
+    || a.clue.localeCompare(b.clue, 'he'));
+}
+
+// ✔ סיימתי: the clue was visited; it moves to the end of the list, marked with
+// the date, and can still be opened again (↩ unmarks it)
+async function markDone(e, on) {
+  try {
+    await api({ action: 'expand_done', clue: e.clue, on });
+    e.done = on ? new Date().toLocaleDateString('sv') : '';
+    panels.delete(e.clue);
+    sortExpand();
+    setStatus(on ? `✔ "${e.clue}" סומנה כנבדקה ועברה לסוף הרשימה` : `↩ "${e.clue}" חזרה למקומה ברשימה`, 'ok');
+    render();
+  } catch (err) {
+    setStatus(err.message, 'error');
+  }
+}
+
 function render() {
   renderStats();
+  if ($('state').value === 'expand') {
+    if (!expandClues) { loadExpandable(); return; }
+    const list = expandFiltered();
+    $('rows').replaceChildren(...list.slice(0, shown).map(expandRow));
+    $('more').hidden = list.length <= shown;
+    $('more').textContent = `הצג עוד (${list.length - shown} נוספות)`;
+    document.body.classList.add('expand-view');
+    if (!$('status').textContent || $('status').className === 'info') {
+      setStatus(`${list.length} הגדרות להרחבה` + (list.length > shown ? `, מוצגות ${shown}` : ''), 'info');
+    }
+    return;
+  }
+  document.body.classList.remove('expand-view');
   const list = filtered();
   const body = $('rows');
   body.replaceChildren(...list.slice(0, shown).map(rowView));

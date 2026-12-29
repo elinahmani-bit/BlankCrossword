@@ -38,6 +38,7 @@ from generator import blocklists
 from generator import claude_cli
 from generator import clues as gen_clues
 from generator import collection as gen_collection
+from generator import expand as gen_expand
 from generator import fill as gen_fill
 from generator import review as gen_review
 from generator import wikidata as gen_wikidata
@@ -473,6 +474,29 @@ class Handler(BaseHTTPRequestHandler):
                 result = {}
             elif action == 'unreject':
                 gen_wikidata.unreject(text['answer'])
+                result = {}
+            # 🧩 Expanding the collection (the filter in collection.html)
+            elif action == 'expandable':
+                self._send(200, {'clues': gen_expand.expandable(C.read(C.PATH))}, origin)
+                return
+            elif action == 'expand':       # 🔎 more answers for a clue (Claude, then Wikipedia)
+                seen = req.get('seen', [])
+                if not isinstance(seen, list) or len(seen) > 100 or not all(isinstance(x, str) and len(x) <= 40 for x in seen):
+                    raise C.EditError('בקשה לא תקינה')
+                try:
+                    found, note, cost = gen_expand.suggest(text['clue'], C.read(C.PATH),
+                                                           lambda *a: run_claude(*a), seen)
+                except (RuntimeError, subprocess.TimeoutExpired, ValueError) as e:
+                    self._send(502, {'error': f'הבקשה ל-Claude נכשלה: {str(e)[:200]}'}, origin)
+                    return
+                print(f'expand: {text["clue"]} → {len(found)} (${cost:.3f})', file=sys.stderr)
+                self._send(200, {'suggestions': found, 'note': note, 'cost': cost}, origin)
+                return
+            elif action == 'expand_done':  # ✔ סיימתי (on: false brings it back)
+                done = req.get('on', True)
+                if not isinstance(done, bool) or not gen_expand.clean(text['clue']):
+                    raise C.EditError('בקשה לא תקינה')
+                gen_expand.set_done(text['clue'], done)
                 result = {}
             elif action == 'unwanted':
                 word = blocklists.normalize(C.grid_form(text['answer']))

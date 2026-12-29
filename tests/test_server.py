@@ -155,6 +155,29 @@ class TestServer(unittest.TestCase):
             self.assertEqual(self.post('/unwanted', body)[0], 400, body)
         self.assertEqual(self.post('/unwanted', {'word': 'שלום'}, origin=None)[0], 403)
 
+    def test_expand(self):
+        import tempfile
+        C, X = server.gen_collection, server.gen_expand
+        saved = (C.PATH, X.DONE, X.articles, server.run_claude)
+        with tempfile.TemporaryDirectory() as tmp:
+            C.PATH, X.DONE = os.path.join(tmp, 'c.tsv'), os.path.join(tmp, 'done.tsv')
+            X.articles = lambda titles: {t: t for t in titles}
+            server.run_claude = lambda *a: ({'answers': ['רומא', 'נאפולי']}, 0.01)
+            try:
+                C.write([{'answer': 'רומא', 'clue': 'עיר באיטליה', 'source': 'puzzle', 'where': 'x'},
+                         {'answer': 'ונציה', 'clue': 'עיר באיטליה', 'source': 'puzzle', 'where': 'x'}], C.PATH)
+                status, data = self.post('/collection', {'action': 'expandable'})
+                self.assertEqual((status, [c['clue'] for c in data['clues']]), (200, ['עיר באיטליה']))
+                status, data = self.post('/collection', {'action': 'expand', 'clue': 'עיר באיטליה', 'seen': []})
+                self.assertEqual((status, [s['answer'] for s in data['suggestions']]), (200, ['נאפולי']))
+                self.assertEqual(self.post('/collection', {'action': 'expand', 'clue': 'x', 'seen': 'bad'})[0], 409)
+                self.assertEqual(self.post('/collection', {'action': 'expand_done', 'clue': 'עיר באיטליה'})[0], 200)
+                self.assertTrue(self.post('/collection', {'action': 'expandable'})[1]['clues'][0]['done'])
+                self.assertEqual(self.post('/collection', {'action': 'expand_done', 'clue': 'עיר באיטליה', 'on': False})[0], 200)
+                self.assertEqual(self.post('/collection', {'action': 'expandable'})[1]['clues'][0]['done'], '')
+            finally:
+                C.PATH, X.DONE, X.articles, server.run_claude = saved
+
     def test_collection_editor(self):
         import tempfile
         from generator import wikipedia

@@ -123,6 +123,15 @@ Wikidata has places, people and things with a Hebrew name and a short Hebrew des
 5. **Memory:** rejected items go to `data/wikidata-rejected.tsv` and aren't shown again; the "שנדחו" view shows them, and ↩ (or Enter) brings one back. Items on the word lists are hidden. Accepted items move to the **"שנוספו"** view, with the pairs accepted for them; there ✔ (or Enter) adds another clue, and ↩ next to a pair takes it out of the collection (with none left, the item is back in the list). A pair belongs to its item by the name recorded in `where` and the category, so accepting מונה for קלוד מונה doesn't mark the island מונה, and קניה the country doesn't mark the city. When the collection already has the word from elsewhere (a newspaper puzzle, Wikipedia), the item stays in the list with those pairs shown under the description: usually another meaning (קוק — ההר הגבוה בניו זילנד, for the singer), so you decide whether this one deserves a clue too. Only when a pair has the very same clue as the description does the item count as added. Deleting a Wikidata pair in 📚 rejects the item.
 6. **Changed your mind after adding?** In 📚, a Wikidata pair has a **↩** button: it takes the pair out of the collection and returns the item to the list, as if it had never been decided (🗑 instead rejects it for good).
 
+### More answers for a category clue (🧩 להרחבה)
+Many clues name a category: עיר באיטליה, יסוד כימי, צייר צרפתי. More answers for them make puzzles more varied.
+1. **The list:** in 📚, the "מצב" menu → **🧩 להרחבה**. It shows each clue once, with its answers, most answers first. A clue is listed if it has 2 or more answers, or starts with a category word (עיר, נהר, הר, מדינה, צייר, סוג, קיבוץ…; `CATEGORY_WORDS` in `generator/expand.py`). The search box, pattern and length filter still apply.
+2. **🔎 עוד תשובות:** the helper sends Claude the clue and its answers, and asks for up to 15 more well-known ones that fit exactly. It takes about 10 seconds and costs 1–2 cents (shown in the status line). Each suggestion is then looked up on Hebrew Wikipedia. One with no article is grey, marked "?", and starts unticked. One already in the collection ("באוסף: …" shows its other clues) also starts unticked: adding it gives the word another clue, not a new word. The rest start ticked, with 🔗 to the article.
+   - The kind the clue names is dropped, as in your collection: for "הר באפריקה", הר קניה becomes קניה (but הר השולחן stays whole). The Wikipedia check still uses the full name.
+   - Claude's note under the list may warn about doubtful ones (e.g. הר סיני is in Asia).
+3. **Adding:** tick the good ones and click **➕ הוסף מסומנות**. They're added with the same clue, as manual pairs. **🔎 עוד** asks for more, without repeating earlier suggestions.
+4. **✔ סיימתי** marks a clue as visited: it moves to the end of the list, greyed, with "✔ נבדקה" and the date, and you can still open it and ask for more later. **↩ לא נבדקה** removes the mark. The marks are kept in `data/expand-done.tsv`.
+
 ### Removing words
 
 Two lists, both in git:
@@ -257,15 +266,17 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | `generator/fill.py` | answer index + grid filler | yes |
 | `generator/clues.py` | picks clues, definitions text | yes |
 | `generator/blocklists.py` | reads and appends the two lists | yes |
-| `generator/claude_cli.py` | runs `claude -p` (for 💡 hints and Wikipedia clues) | yes |
+| `generator/claude_cli.py` | runs `claude -p` (for 💡 hints, Wikipedia clues and 🧩 suggestions) | yes |
 | `collection.html`, `collection.js` | the collection editor (📚) | yes |
 | `candidates.html`, `candidates.js`, `generator/wikidata.py`, `tools/wikidata-download.py` | picking Wikidata items (🧭) | yes |
 | `tools/review-answers.py`, `generator/review.py` | spelling suggestions for the editor | yes |
+| `generator/expand.py` | 🧩 more answers for category clues (Claude + Wikipedia check) | yes |
 | `hint-server.py` | helper: `/hint`, `/generate`, `/unwanted`, `/collection`, and serves the app | yes |
 | `tests/` | unit and endpoint tests | yes |
 | `data/collection.tsv` | the collection | **no** |
 | `data/imported-puzzles` | puzzles already imported, skipped by later imports | **no** |
 | `data/wikipedia-skipped.tsv` | Wikipedia entries rejected, never picked again | **no** |
+| `data/expand-done.tsv` | clues marked visited in the 🧩 list | **no** |
 | `data/wikidata-candidates.tsv`, `data/wikidata-rejected.tsv` | Wikidata items with their fame; items rejected in 🧭 | **no** |
 | `data/he_freq_50k.txt` | subtitle frequency list, used to rank Wikipedia entries and for spelling suggestions | **no** |
 | `data/answer-suggestions.tsv`, `data/answer-suggestions-dismissed.tsv` | open and dismissed spelling suggestions | **no** |
