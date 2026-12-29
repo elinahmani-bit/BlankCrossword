@@ -1319,6 +1319,9 @@ function syncMarks() {
 function updateSolveButtons() {
   const box = document.getElementById('solve-buttons');
   const show = !!puzzleExtras.solution;
+  // A generated puzzle's clues come from the collection and aren't imported:
+  // nothing to fix, so the text view is read-only (as is the list, dblclick)
+  document.getElementById('extracted-text').contentEditable = show ? 'false' : 'true';
   if (box.hidden === !show) return;
   box.hidden = !show;
   fitGrid(); // the row takes height from the grid
@@ -1538,6 +1541,7 @@ function setupDefinitions() {
     }
     const clueEl = e.target.closest('.def-clue');
     if (clueEl) {
+      if (puzzleExtras.solution) return;   // generated: clues aren't edited
       const k = [...entryEl.querySelectorAll('.def-clue')].indexOf(clueEl);
       editClue(clueEl, entry.clueSpans[k], e);
     } else if (e.target.closest('.def-label')) {
@@ -1716,7 +1720,8 @@ function renderDefinitionsList() {
           c.textContent = clue;
           // A generated puzzle's clue: where it came from (newspaper puzzle, Wikipedia…)
           const source = puzzleExtras.generated?.sources?.[`${kind}|${i}|${k}`];
-          c.title = (source ? `מקור: ${source}\n` : '') + 'לחיצה: בחירה לרמז והעתקה ללוח · לחיצה כפולה: עריכה';
+          c.title = (source ? `מקור: ${source}\n` : '') + 'לחיצה: בחירה לרמז והעתקה ללוח'
+            + (puzzleExtras.solution ? '' : ' · לחיצה כפולה: עריכה');
           clues.appendChild(c);
           if (puzzleExtras.solution) return; // generated puzzles aren't imported
           // ✍️ after the active clue: the same as Ctrl+E (hidden on the other clues, by CSS)
