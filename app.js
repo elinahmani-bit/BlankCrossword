@@ -1255,7 +1255,7 @@ async function generatePuzzle() {
       grid: Array(ROWS).fill(EMPTY_CHAR.repeat(COLS)),
       definitions: data.definitions,
       solution: data.solution,
-      generated: { seed: data.seed, date },
+      generated: { seed: data.seed, date, sources: data.sources || {} },
     });
     // Save suggests a new name, so the previous puzzle's file isn't overwritten
     setLastName(`generated-${date}-${data.seed}.json`);
@@ -1714,7 +1714,9 @@ function renderDefinitionsList() {
           const c = document.createElement('span');
           c.className = 'def-clue';
           c.textContent = clue;
-          c.title = 'לחיצה: בחירה לרמז והעתקה ללוח · לחיצה כפולה: עריכה';
+          // A generated puzzle's clue: where it came from (newspaper puzzle, Wikipedia…)
+          const source = puzzleExtras.generated?.sources?.[`${kind}|${i}|${k}`];
+          c.title = (source ? `מקור: ${source}\n` : '') + 'לחיצה: בחירה לרמז והעתקה ללוח · לחיצה כפולה: עריכה';
           clues.appendChild(c);
           if (puzzleExtras.solution) return; // generated puzzles aren't imported
           // ✍️ after the active clue: the same as Ctrl+E (hidden on the other clues, by CSS)

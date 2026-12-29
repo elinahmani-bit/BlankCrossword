@@ -58,6 +58,24 @@ class TestPickClues(unittest.TestCase):
         self.assertEqual(C.pick_clues(filled, index, random.Random(4)), C.pick_clues(filled, index, random.Random(4)))
 
 
+class TestSources(unittest.TestCase):
+    def test_labels_dont_give_the_answer(self):
+        label = lambda **r: C.source_label(r)
+        self.assertEqual(label(source='puzzle', where='2025-07-11 ח'), 'תשבץ 2025-07-11')
+        self.assertEqual(label(source='wikidata', where='ויקינתונים: נהרות · נחל דן'), 'ויקינתונים · נהרות')
+        self.assertEqual(label(source='wikipedia', where='אדן'), 'ויקיפדיה')
+        self.assertEqual(label(source='manual', where='נוסף 2026-12-24'), 'נוסף ידנית')
+
+    def test_keyed_by_line_and_order(self):
+        rows = [{'answer': 'חבל', 'clue': 'אזור', 'source': 'puzzle', 'where': '2025-03-07 4'},
+                {'answer': 'חבל', 'clue': 'אזור', 'source': 'manual', 'where': 'נוסף'},      # first one wins
+                {'answer': 'יקב', 'clue': 'מקום ייצור יין', 'source': 'wikipedia', 'where': 'יקב'}]
+        filled = {slot('row', 0, 0, 'חבל'): 'חבל', slot('row', 0, 5, 'יקב'): 'יקב', slot('col', 2, 0, 'אבג'): 'אבג'}
+        clues = {s: ('אזור' if w == 'חבל' else 'מקום ייצור יין' if w == 'יקב' else '') for s, w in filled.items()}
+        self.assertEqual(C.clue_sources(filled, clues, C.source_index(rows)),
+                         {'row|0|0': 'תשבץ 2025-03-07', 'row|0|1': 'ויקיפדיה'})
+
+
 class TestDefinitionsText(unittest.TestCase):
     def test_layout(self):
         clues = {

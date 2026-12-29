@@ -48,6 +48,42 @@ def clue_index(rows):
     return index
 
 
+def source_label(row):
+    """Where a pair came from, for the player's curiosity, without giving the
+    answer away (a Wikipedia title or a Wikidata name often is the answer):
+    "תשבץ 2025-07-11", "ויקינתונים · עופות", "ויקיפדיה", "נוסף ידנית"."""
+    source, where = row.get('source', ''), row.get('where', '')
+    if source == 'puzzle':
+        return f'תשבץ {where.split()[0]}' if where else 'תשבץ'
+    if source == 'wikidata':
+        category = where.replace('ויקינתונים:', '', 1).split(' · ')[0].strip()
+        return f'ויקינתונים · {category}' if category else 'ויקינתונים'
+    return {'wikipedia': 'ויקיפדיה', 'manual': 'נוסף ידנית'}.get(source, source)
+
+
+def source_index(rows):
+    """{(answer as in the grid, clue): source label} from collection rows;
+    the first row of a pair wins."""
+    from .collection import grid_form
+    index = {}
+    for row in rows:
+        index.setdefault((grid_form(row['answer']), row['clue']), source_label(row))
+    return index
+
+
+def clue_sources(filled, clues, sources):
+    """{'row|line|k': source label} for the k-th clue of each line, in the
+    order definitions_text writes them (the app keys its list the same way)."""
+    out, count = {}, {}
+    for slot in ordered_slots(clues):
+        k = count.get((slot.kind, slot.line), 0)
+        count[(slot.kind, slot.line)] = k + 1
+        label = sources.get((filled[slot], clues[slot]))
+        if label:
+            out[f'{slot.kind}|{slot.line}|{k}'] = label
+    return out
+
+
 def pick_clues(filled, index, rng=None):
     """{slot: clue} for a filled puzzle: one of each answer's clues, at random."""
     rng = rng or random.Random()

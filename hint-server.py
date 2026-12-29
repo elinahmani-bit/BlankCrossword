@@ -179,6 +179,7 @@ def ask_claude(clue, pattern, anchor, lengths):
 # ----- Puzzle generation -----
 _words = None          # WordList of the collection's answers
 _clue_index = None     # {answer: [clue, ...]}
+_sources = {}         # {(answer, clue): where it came from} (see clues.source_index)
 _collection_stamp = None
 _words_lock = threading.Lock()
 _generate_lock = threading.Lock()   # one generation at a time
@@ -201,6 +202,8 @@ def word_list():
             for word in blocklists.read_all():
                 words.remove(word)
             _words, _clue_index, _collection_stamp = words, gen_clues.clue_index(rows), stamp
+            _sources.clear()
+            _sources.update(gen_clues.source_index(rows))
             print(f'collection: {len(words.position)} answers loaded', file=sys.stderr)
         return _words
 
@@ -214,6 +217,7 @@ def generate_puzzle(seed):
     clues = gen_clues.pick_clues(filled, _clue_index, rng)
     return {
         'definitions': gen_clues.definitions_text(clues),
+        'sources': gen_clues.clue_sources(filled, clues, _sources),
         'solution': gen_fill.solution_rows(pattern, filled),
         'seed': seed,
         'seconds': round(time.monotonic() - start, 1),
