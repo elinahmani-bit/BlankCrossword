@@ -1258,7 +1258,7 @@ async function generatePuzzle() {
       grid: Array(ROWS).fill(EMPTY_CHAR.repeat(COLS)),
       definitions: data.definitions,
       solution: data.solution,
-      generated: { seed: data.seed, date, sources: data.sources || {}, shapes: data.shapes || {}, revealed: [] },
+      generated: { seed: data.seed, date, sources: data.sources || {}, shapes: data.shapes || {}, hints: data.hints || {}, revealed: [] },
     });
     // Save suggests a new name, so the previous puzzle's file isn't overwritten
     setLastName(`generated-${date}-${data.seed}.json`);
@@ -2328,6 +2328,7 @@ function currentWordContext() {
   return {
     key: `${kind}:${lineIndex}:${wordIndex}:${clue}`,
     label: entry.label, clue, pattern, placements, lengths, anchor, offset,
+    prepared: puzzleExtras.generated?.hints?.[`${kind}|${lineIndex}|${wordIndex}`] || null,
   };
 }
 
@@ -2472,6 +2473,12 @@ async function requestHint() {
 
   // Same word as before → next level; otherwise start over
   const sameWord = hint && hint.key === ctx.key;
+  if (ctx.prepared) {
+    // A generated puzzle's prepared hints (tools/write-hints.py): no live call
+    hint = { ...ctx, level: sameWord ? Math.min(3, hint.level + 1) : 1 };
+    renderHint();
+    return;
+  }
   const level = sameWord ? Math.min(3, hint.level + 1) : 1;
   const needFetch = !sameWord || !hint.candidates
     || (ctx.pattern
@@ -2523,6 +2530,16 @@ async function requestHint() {
 function renderHint() {
   if (!hint) return;
   const title = `💡 ${hint.label} · ${hint.clue}`;
+  if (hint.prepared) {
+    const [nudge, strong] = hint.prepared;
+    const lines = [`💡 ${nudge}`];
+    if (hint.level >= 2) lines.push(`💡💡 ${strong}`);
+    lines.push(hint.level < 2
+      ? 'לחיצה נוספת על 💡 = רמז חזק יותר (1/2)'
+      : 'עוד עזרה: 📏 אורך · 🔤 גלה אות · 📖 גלה מילה');
+    showHint({ title, text: lines.join('\n') });
+    return;
+  }
   if (hint.loading) {
     showHint({ title, text: '⏳ חושב… (כ-10 שניות)' });
     return;

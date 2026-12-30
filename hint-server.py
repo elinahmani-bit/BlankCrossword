@@ -39,6 +39,7 @@ from generator import claude_cli
 from generator import clues as gen_clues
 from generator import collection as gen_collection
 from generator import expand as gen_expand
+from generator import hints as gen_hints
 from generator import fill as gen_fill
 from generator import review as gen_review
 from generator import wikidata as gen_wikidata
@@ -223,6 +224,7 @@ def generate_puzzle(seed):
         'definitions': gen_clues.definitions_text(clues),
         'sources': gen_clues.clue_sources(filled, clues, _sources),
         'shapes': gen_clues.clue_shapes(filled, clues, _written),
+        'hints': gen_hints.puzzle_hints(filled, clues, gen_hints.read()),   # 💡 prepared (tools/write-hints.py)
         'solution': gen_fill.solution_rows(pattern, filled),
         'seed': seed,
         'seconds': round(time.monotonic() - start, 1),
@@ -426,7 +428,7 @@ class Handler(BaseHTTPRequestHandler):
             action = req['action']
             if not isinstance(req, dict) or not isinstance(action, str):
                 raise ValueError
-            text = {k: req[k] for k in ('answer', 'clue', 'new_answer', 'new_clue', 'suggestion', 'category', 'word')
+            text = {k: req[k] for k in ('answer', 'clue', 'new_answer', 'new_clue', 'suggestion', 'category', 'word', 'nudge', 'hint')
                     if k in req}
             if not all(isinstance(v, str) and len(v) <= 300 for v in text.values()):
                 raise ValueError
@@ -437,7 +439,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if action == 'list':
                 rows = C.read(C.PATH)
-                self._send(200, {'rows': rows, 'suggestions': gen_review.current(rows), 'unwanted': sorted(blocklists.read(blocklists.UNWANTED)[0]),
+                hints = {f'{answer}\t{clue}': [r['nudge'], r['hint']] for (answer, clue), r in gen_hints.read().items()}
+                self._send(200, {'rows': rows, 'hints': hints, 'suggestions': gen_review.current(rows), 'unwanted': sorted(blocklists.read(blocklists.UNWANTED)[0]),
                                  'blocked': sorted(blocklists.read(blocklists.BLOCKED)[0])}, origin)
                 return
             if action == 'add':
@@ -474,6 +477,12 @@ class Handler(BaseHTTPRequestHandler):
                 result = {}
             elif action == 'unreject':
                 gen_wikidata.unreject(text['answer'])
+                result = {}
+            elif action == 'hint':         # 💡 a pair's prepared hints, edited (both empty: cleared)
+                if not any(C.grid_form(r['answer']) == C.grid_form(text['answer']) and r['clue'] == text['clue']
+                           for r in C.read(C.PATH)):
+                    raise C.EditError('הצמד לא נמצא באוסף')
+                gen_hints.save(text['answer'], text['clue'], req.get('nudge', ''), req.get('hint', ''))
                 result = {}
             # 🧩 Expanding the collection (the filter in collection.html)
             elif action == 'expandable':

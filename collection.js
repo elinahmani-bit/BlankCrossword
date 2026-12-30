@@ -15,6 +15,8 @@ let rows = [];
 let unwanted = new Set();
 let blocked = new Set();
 let suggestions = {}; // written answer → { suggestion, reason } (tools/review-answers.py)
+let hints = {};       // 'grid answer\tclue' → [nudge, hint] (tools/write-hints.py)
+const hintKey = (answer, clue) => `${gridForm(answer)}\t${clue}`;
 let shown = PAGE;
 let editing = null; // the row being edited
 
@@ -50,6 +52,7 @@ async function load() {
     unwanted = new Set(data.unwanted);
     blocked = new Set(data.blocked);
     suggestions = data.suggestions || {};
+    hints = data.hints || {};
     restoreState();
   } catch (e) {
     $('stats').textContent = '';
@@ -75,6 +78,8 @@ function filtered() {
     if (state === 'in' && offState(r.answer)) return false;
     if (state === 'off' && !offState(r.answer)) return false;
     if (state === 'suggest' && !suggestions[r.answer]) return false;
+    if (state === 'hints' && !hints[hintKey(r.answer, r.clue)]) return false;
+    if (state === 'nohints' && hints[hintKey(r.answer, r.clue)]) return false;
     return true;
   });
   const sort = $('sort').value;
@@ -94,6 +99,9 @@ function renderStats() {
   const parts = Object.entries(bySource).map(([s, n]) => `${SOURCE_NAMES[s] || s} ${n}`);
   const open = Object.keys(suggestions).length;
   $('suggest-option').textContent = `הצעות כתיב (${open})`;
+  const withHints = rows.filter((r) => hints[hintKey(r.answer, r.clue)]).length;
+  $('hints-option').textContent = `💡 עם רמזים (${withHints})`;
+  $('nohints-option').textContent = `בלי רמזים (${rows.length - withHints})`;
   $('stats').textContent = `${answers.size} תשובות (${inUse} בשימוש) · ${rows.length} הגדרות · ${parts.join(' · ')}`;
 }
 
@@ -128,7 +136,15 @@ function rowView(r) {
   const answerCell = cell(tr, 'answer', r.answer);
   if (suggestions[r.answer]) answerCell.append(suggestionChip(r.answer));
   cell(tr, 'len', String(gridForm(r.answer).length));
-  cell(tr, 'clue', r.clue);
+  const clueCell = cell(tr, 'clue', r.clue);
+  const prepared = hints[hintKey(r.answer, r.clue)];
+  if (prepared) {
+    const mark = document.createElement('span');
+    mark.className = 'hint-mark';
+    mark.textContent = ' 💡';
+    mark.title = `רמזים מוכנים (לתשבץ שנוצר):\n💡 ${prepared[0]}\n💡💡 ${prepared[1]}\n(עריכה: ✏️)`;
+    clueCell.append(mark);
+  }
   const tags = document.createElement('span');
   const tag = document.createElement('span');
   tag.className = `tag ${r.source}`;
@@ -293,11 +309,38 @@ function rowEditor(r, tr) {
   const clue = document.createElement('input');
   clue.className = 'edit-clue';
   clue.value = r.clue;
+  // The pair's prepared hints (💡 nudge, 💡💡 stronger); both empty clears them
+  const before = hints[hintKey(r.answer, r.clue)] || ['', ''];
+  const hintInputs = before.map((value, i) => {
+    const input = document.createElement('input');
+    input.className = 'edit-hint';
+    input.value = value;
+    input.placeholder = i ? '💡💡 רמז חזק יותר' : '💡 רמז עדין';
+    input.title = i ? 'הרמז השני לתשבץ שנוצר (עד 10 מילים)' : 'הרמז הראשון לתשבץ שנוצר: התחום או סוג התשובה';
+    return input;
+  });
+  const saveHints = async (answerNow, clueNow) => {
+    const now = hintInputs.map((x) => x.value.trim());
+    if (now[0] === before[0] && now[1] === before[1]) return false;
+    await api({ action: 'hint', answer: answerNow, clue: clueNow, nudge: now[0], hint: now[1] });
+    if (now[0] || now[1]) hints[hintKey(answerNow, clueNow)] = now;
+    else delete hints[hintKey(answerNow, clueNow)];
+    return true;
+  };
   const save = async () => {
     try {
       const old = r.answer;
+      if (answer.value.trim() === r.answer && clue.value.trim() === r.clue) {
+        // Only the hints changed (or nothing)
+        const changed = await saveHints(r.answer, r.clue);
+        editing = null;
+        render();
+        setStatus(changed ? `💡 הרמזים נשמרו: ${r.answer} — ${r.clue}` : '', changed ? 'ok' : '');
+        return;
+      }
       const { row, respelled } = await api({ action: 'edit', answer: r.answer, clue: r.clue,
         new_answer: answer.value, new_clue: clue.value });
+      await saveHints(row.answer, row.clue);
       // A new spelling of the same answer is applied to all its pairs
       if (respelled) rows.forEach((x) => { if (x.answer === old) x.answer = row.answer; });
       Object.assign(r, row);
@@ -311,13 +354,14 @@ function rowEditor(r, tr) {
     }
   };
   const cancel = () => { editing = null; render(); setStatus(''); };
-  [answer, clue].forEach((input) => input.addEventListener('keydown', (e) => {
+  [answer, clue, ...hintInputs].forEach((input) => input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') save();
     if (e.key === 'Escape') cancel();
   }));
   cell(tr, 'answer', answer);
   cell(tr, 'len', String(gridForm(r.answer).length));
-  cell(tr, 'clue', clue);
+  const clueCell = cell(tr, 'clue', clue);
+  clueCell.append(...hintInputs);
   cell(tr, 'source', SOURCE_NAMES[r.source] || r.source);
   cell(tr, 'where', r.where);
   const actions = cell(tr, 'actions', '');

@@ -57,6 +57,7 @@ class TestServer(unittest.TestCase):
         status, data = self.post('/generate', {'seed': 42})
         self.assertEqual(status, 200, data)
         self.assertEqual(data['seed'], 42)
+        self.assertIsInstance(data['hints'], dict)                     # 💡 prepared, where written
         self.assertEqual(len(data['solution']), 12)
         self.assertTrue(all(len(row) == 12 and re.fullmatch(r'[א-ת.]+', row) for row in data['solution']))
         self.assertTrue(data['definitions'].startswith('אופקי:\nא. '))
@@ -154,6 +155,26 @@ class TestServer(unittest.TestCase):
         for body in ({'word': 'abc'}, {'word': 'ש'}, {}, {'word': 'שלום', 'seed': 'x'}, [1], b'{bad'):
             self.assertEqual(self.post('/unwanted', body)[0], 400, body)
         self.assertEqual(self.post('/unwanted', {'word': 'שלום'}, origin=None)[0], 403)
+
+    def test_prepared_hints(self):
+        import tempfile
+        C, H = server.gen_collection, server.gen_hints
+        saved = (C.PATH, H.PATH)
+        with tempfile.TemporaryDirectory() as tmp:
+            C.PATH, H.PATH = os.path.join(tmp, 'c.tsv'), os.path.join(tmp, 'h.tsv')
+            try:
+                C.write([{'answer': 'משי', 'clue': 'בד משובח', 'source': 'puzzle', 'where': 'x'}], C.PATH)
+                status, _ = self.post('/collection', {'action': 'hint', 'answer': 'משי', 'clue': 'בד משובח',
+                                                      'nudge': 'טקסטיל', 'hint': 'תולעת ה___'})
+                self.assertEqual(status, 200)
+                self.assertEqual(self.post('/collection', {'action': 'list'})[1]['hints'],
+                                 {'משי\tבד משובח': ['טקסטיל', 'תולעת ה___']})
+                self.assertEqual(self.post('/collection', {'action': 'hint', 'answer': 'גזר', 'clue': 'ירק',
+                                                           'nudge': 'x', 'hint': 'y'})[0], 409)   # not a pair
+                self.post('/collection', {'action': 'hint', 'answer': 'משי', 'clue': 'בד משובח', 'nudge': '', 'hint': ''})
+                self.assertEqual(self.post('/collection', {'action': 'list'})[1]['hints'], {})
+            finally:
+                C.PATH, H.PATH = saved
 
     def test_expand(self):
         import tempfile

@@ -155,6 +155,22 @@ The collection file itself keeps every answer; the helper drops the listed words
 
 To bring a word back, delete its line from the list, then restart the helper.
 
+### Prepared hints (💡 in generated puzzles)
+Each pair can have two hints written in advance by Claude, so 💡 in a 🎲 puzzle answers at once, with no live call: first **💡 a nudge** (the field or kind of answer, up to 5 words), then **💡💡 a stronger hint** from a different angle (up to 10 words). After those the hint box points to 📏, 🔤 and 📖. A clue without prepared hints falls back to the live 💡; newspaper puzzles always use the live one.
+
+```bash
+python3 tools/write-hints.py --count 50 --random   # a sample, to check the hints and the cost
+python3 tools/write-hints.py                       # all pairs without hints (stop with Ctrl+C any time)
+python3 tools/write-hints.py --count 20 --redo     # try an edited prompt on pairs that already have hints
+```
+
+- **The prompt** is `docs/prompts/hints.md`: edit it freely; the next run uses it. Text between `<!--` and `-->` isn't sent.
+- **Model:** `sonnet` (the latest Sonnet) by default; `--model opus` for the stronger one (it cost $0.13 per 50 pairs in the first trial).
+- **Stopping:** Ctrl+C in its terminal. The file is saved after every 50 pairs, so at most the batch in progress is lost; run it again to continue where it stopped.
+- **Checks:** a hint that contains the answer (one of its words of 3+ letters, or the whole answer as a word) is dropped, and the pair is tried again on the next run.
+- **Kept in** `data/hints.tsv` (answer, clue, nudge, hint, date), matched by the answer's letters and the clue, so a respelled answer keeps its hints but a changed clue doesn't. The helper sends each generated puzzle's hints with it, and they're saved in the puzzle.
+- **In 📚:** a pair with hints shows 💡 after its clue; hovering shows them. מצב → "💡 עם רמזים" or "בלי רמזים" lists the pairs with or without them. ✏️ opens them for editing under the clue; clearing both removes them (the next run writes new ones).
+
 ## 2. Pattern and fill
 
 **Pattern** (`generator/pattern.py`):
@@ -266,16 +282,18 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | `generator/fill.py` | answer index + grid filler | yes |
 | `generator/clues.py` | picks clues, definitions text | yes |
 | `generator/blocklists.py` | reads and appends the two lists | yes |
-| `generator/claude_cli.py` | runs `claude -p` (for 💡 hints, Wikipedia clues and 🧩 suggestions) | yes |
+| `generator/claude_cli.py` | runs `claude -p` (for 💡 hints, prepared hints, Wikipedia clues and 🧩 suggestions) | yes |
 | `collection.html`, `collection.js` | the collection editor (📚) | yes |
 | `candidates.html`, `candidates.js`, `generator/wikidata.py`, `tools/wikidata-download.py` | picking Wikidata items (🧭) | yes |
 | `tools/review-answers.py`, `generator/review.py` | spelling suggestions for the editor | yes |
+| `generator/hints.py`, `tools/write-hints.py`, `docs/prompts/hints.md` | prepared 💡 hints for generated puzzles, and their prompt | yes |
 | `generator/expand.py` | 🧩 more answers for category clues (Claude + Wikipedia check) | yes |
 | `hint-server.py` | helper: `/hint`, `/generate`, `/unwanted`, `/collection`, and serves the app | yes |
 | `tests/` | unit and endpoint tests | yes |
 | `data/collection.tsv` | the collection | **no** |
 | `data/imported-puzzles` | puzzles already imported, skipped by later imports | **no** |
 | `data/wikipedia-skipped.tsv` | Wikipedia entries rejected, never picked again | **no** |
+| `data/hints.tsv` | prepared hints per pair | **no** |
 | `data/expand-done.tsv` | clues marked visited in the 🧩 list | **no** |
 | `data/wikidata-candidates.tsv`, `data/wikidata-rejected.tsv` | Wikidata items with their fame; items rejected in 🧭 | **no** |
 | `data/he_freq_50k.txt` | subtitle frequency list, used to rank Wikipedia entries and for spelling suggestions | **no** |
