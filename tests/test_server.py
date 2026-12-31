@@ -177,6 +177,52 @@ class TestServer(unittest.TestCase):
             finally:
                 C.PATH, W.PREVIEW, W.SKIPPED, W.SOURCE = saved
 
+    def test_run_add_wikipedia(self):
+        import tempfile
+        import time as _time
+        W = server.gen_wikipedia
+        saved = (server.WIKI_TOOL, W.SOURCE)
+        with tempfile.TemporaryDirectory() as tmp:
+            W.SOURCE = os.path.join(tmp, 'source.csv')
+            with open(W.SOURCE, 'w', encoding='utf-8') as f:
+                f.write('Word,Grid_Format,Length,Category,Definition\nשלום,שלומ,4,מושגים,מצב\n')
+            # A fake tool: prints its arguments and a few lines; Ctrl+C (SIGINT) stops it with 130
+            server.WIKI_TOOL = os.path.join(tmp, 'fake.py')
+            with open(server.WIKI_TOOL, 'w', encoding='utf-8') as f:
+                f.write('import sys, time\nprint("args:", " ".join(sys.argv[1:]))\n'
+                        'try:\n    for i in range(int(sys.argv[sys.argv.index("--count") + 1])):\n'
+                        '        print(f"batch {i + 1}"); time.sleep(0.2)\n'
+                        '    print("result: suggested 3, rejected 1, cost $0.01")\n'
+                        'except KeyboardInterrupt:\n    print("result: suggested 0, rejected 0, stopped"); sys.exit(130)\n')
+
+            def wait_end():
+                for _ in range(100):
+                    p = self.post('/collection', {'action': 'progress', 'since': 0})[1]
+                    if p['status'] != 'running':
+                        return p
+                    _time.sleep(0.1)
+
+            try:
+                ok = {'action': 'run', 'category': 'מושגים', 'count': 2, 'max_len': 9, 'words': 2}
+                self.assertEqual(self.post('/collection', {**ok, 'count': 500})[0], 409)        # out of limits
+                self.assertEqual(self.post('/collection', {**ok, 'category': 'x; rm'})[0], 409)  # unknown category
+                status, data = self.post('/collection', ok)
+                self.assertEqual((status, data['status']), (200, 'running'))
+                self.assertEqual(self.post('/collection', ok)[0], 409)                          # one at a time
+                p = wait_end()
+                self.assertEqual(p['status'], 'done')
+                self.assertIn('--preview --category מושגים --count 2 --max-len 9 --words 2', '\n'.join(p['lines']))
+                self.assertEqual(p['summary'], 'result: suggested 3, rejected 1, cost $0.01')
+                self.assertEqual(self.post('/collection', {'action': 'progress', 'since': p['total']})[1]['lines'], [])
+
+                self.post('/collection', {**ok, 'count': 50})                                   # stop a long one
+                _time.sleep(0.5)
+                self.assertTrue(self.post('/collection', {'action': 'stop'})[1]['stopped'])
+                p = wait_end()
+                self.assertEqual((p['status'], p['summary']), ('stopped', 'result: suggested 0, rejected 0, stopped'))
+            finally:
+                server.WIKI_TOOL, W.SOURCE = saved
+
     def test_prepared_hints(self):
         import tempfile
         C, H = server.gen_collection, server.gen_hints

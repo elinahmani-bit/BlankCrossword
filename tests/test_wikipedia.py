@@ -78,6 +78,8 @@ class TestSelect(unittest.TestCase):
                 self.assertEqual(W.read_fame(path), {'שלום': 120, 'ספר': 80, 'קאסל': 107, 'לא ידוע': 0})
                 W.fetch_fame(['ספר', 'לא ידוע'], path, quiet)                     # all cached: no query
                 self.assertEqual(calls, ['qlever'])
+                self.assertEqual(W.fetch_fame(['חדש לגמרי'], path, quiet)['חדש לגמרי'], 0)   # complete: 0, no query
+                self.assertEqual(calls, ['qlever'])
                 W.fetch_fame(['ספר'], path, quiet, refresh=True)
                 self.assertEqual(calls, ['qlever', 'qlever'])
                 # QLever down: the missing titles are looked up 50 at a time
@@ -85,6 +87,10 @@ class TestSelect(unittest.TestCase):
                     raise OSError('down')
                 W.all_sitelinks = down
                 W.sitelinks = lambda titles: {t: 5 for t in titles}
+                with open(path, encoding='utf-8') as f:
+                    lines = f.readlines()
+                with open(path, 'w', encoding='utf-8') as f:
+                    f.writelines(lines[1:])                                       # an old cache, not complete
                 self.assertEqual(W.fetch_fame(['חדש'], path, quiet)['חדש'], 5)
                 self.assertEqual(W.read_fame(path)['חדש'], 5)
         finally:
@@ -140,6 +146,16 @@ class TestPrompt(unittest.TestCase):
         self.assertIn('Any other category', system)
         self.assertTrue(user.startswith('Category: מקומות וגאוגרפיה'))
         self.assertIn('0. אדירים — מושב בחבל תענך', user)
+
+
+class TestOnBatch(unittest.TestCase):
+    def test_each_batch_handed_over(self):
+        entries = [{'answer': a, 'title': a, 'definition': 'הגדרה'} for a in ('אבג', 'דהו', 'זחט')]
+        run = lambda system, user, schema: ({'items': [{'id': 0, 'keep': True, 'clue': 'רמז', 'reason': ''},  # noqa: E731
+                                                       {'id': 1, 'keep': False, 'clue': '', 'reason': 'לא'}]}, 0)
+        batches = []
+        W.shorten(entries, run, batch=2, log=lambda *a: None, on_batch=lambda a, r: batches.append((len(a), len(r))))
+        self.assertEqual(batches, [(1, 1), (1, 0)])    # the 2nd batch has one entry (its id 1 reply is ignored)
 
 
 class TestSkipped(unittest.TestCase):

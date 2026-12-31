@@ -605,7 +605,9 @@ let confirmAll = '';           // 'adopt' | 'reject' after the first click on a 
 
 async function loadWaiting() {
   try {
-    waiting = await api({ action: 'waiting' });
+    const { max_len, words } = runOptions();
+    waiting = await api({ action: 'waiting', max_len, words });
+    fillRunCategories();
   } catch (e) {
     waiting = { items: [], stats: [] };
     setStatus(`לא ניתן לטעון: ${e.message}`, 'error');
@@ -625,30 +627,6 @@ function waitingHeader(shown) {
   tr.className = 'waiting-head';
   const td = document.createElement('td');
   td.colSpan = 6;
-  // Per category: what can still be picked (add-wikipedia.py --stats)
-  if (waiting.stats.length) {
-    const stats = document.createElement('div');
-    stats.className = 'waiting-stats';
-    stats.textContent = 'לפי קטגוריה — ניתנים לבחירה · כבר באוסף · נדחו · ממתינים · נותרו:';
-    const ul = document.createElement('ul');
-    waiting.stats.forEach((c) => {
-      const li = document.createElement('li');
-      li.textContent = `${c.category}: ${c.eligible} · ${c.collected} · ${c.rejected} · ${c.waiting} · `;
-      const left = document.createElement('b');
-      left.textContent = c.left;
-      li.append(left);
-      ul.append(li);
-    });
-    stats.append(ul);
-    const how = document.createElement('div');
-    how.className = 'waiting-how';
-    const cmd = document.createElement('code');
-    cmd.dir = 'ltr';
-    cmd.textContent = 'python3 tools/add-wikipedia.py --category "…" --count 50 --preview';
-    how.append('להרצה לאזור ההמתנה: ', cmd);
-    stats.append(how);
-    td.append(stats);
-  }
   const bar = document.createElement('div');
   bar.className = 'waiting-bar';
   const select = document.createElement('select');
@@ -704,7 +682,14 @@ function waitingRow(x) {
   const tag = document.createElement('span');
   tag.className = 'tag wikipedia';
   tag.textContent = x.category;
-  cell(tr, 'source', tag);
+  const sourceCell = cell(tr, 'source', tag);
+  if (runNewSince && x.date >= runNewSince) {
+    const fresh = document.createElement('span');
+    fresh.className = 'tag new';
+    fresh.textContent = 'חדש';
+    fresh.title = 'מההרצה האחרונה';
+    sourceCell.append(fresh);
+  }
   cell(tr, 'where', x.date);
   const actions = cell(tr, 'actions', '');
   actions.append(button('✔', 'אימוץ: הוספה לאוסף עם התשובה וההגדרה (Enter)', () => adoptWaiting(x)),
@@ -758,11 +743,130 @@ async function allWaiting(what, list) {
   render();
 }
 
+// ----- ▶ The run form: add-wikipedia --preview, through the helper -----
+const RUN_KEY = 'wiki-run';
+const RUN_FIELDS = ['run-category', 'run-count', 'run-maxlen', 'run-words'];
+let runNewSince = '';     // items saved since this time are marked "חדש"
+let runSeen = 0;          // log lines shown so far
+let runTimer = null;
+let runStatus = 'idle';
+
+// The form's numbers, kept within the helper's limits (an empty field: the default)
+function runOptions() {
+  const num = (id, low, high, dflt) => Math.min(high, Math.max(low, Math.round(Number($(id).value)) || dflt));
+  return { category: $('run-category').value, count: num('run-count', 1, 200, 50),
+    max_len: num('run-maxlen', 7, 12, 7), words: num('run-words', 1, 3, 1) };
+}
+
+function fillRunCategories() {
+  const sel = $('run-category');
+  const keep = sel.value || sessionStorage.getItem(RUN_KEY) && JSON.parse(sessionStorage.getItem(RUN_KEY))['run-category'];
+  sel.replaceChildren(...(waiting?.stats || []).map((c) => new Option(`${c.category} (${c.left.toLocaleString('he')} נותרו)`, c.category)));
+  if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
+}
+
+// Length or words changed: the "left" counts for those rules
+let statsTimer = null;
+function refreshRunStats() {
+  clearTimeout(statsTimer);
+  statsTimer = setTimeout(async () => {
+    const { max_len, words } = runOptions();
+    try {
+      const data = await api({ action: 'waiting', max_len, words });
+      waiting.stats = data.stats;
+      fillRunCategories();
+      render();
+    } catch (e) { /* keep the old counts */ }
+  }, 400);
+}
+
+function showRun(p) {
+  const log = $('run-log');
+  if (p.lines.length) {
+    log.hidden = false;
+    log.textContent += (log.textContent ? '\n' : '') + p.lines.join('\n');
+    log.scrollTop = log.scrollHeight;
+  }
+  runSeen = p.total;
+  runStatus = p.status;
+  const running = p.status === 'running';
+  $('run-btn').textContent = running ? '⏹ עצירה' : '▶ הרץ';
+  $('run-btn').classList.toggle('primary', !running);
+  RUN_FIELDS.forEach((id) => { $(id).disabled = running; });
+  const m = p.summary.match(/suggested (\d+), rejected (\d+)(?:, cost \$([\d.]+))?/);
+  const sum = $('run-summary');
+  if (running) { sum.textContent = '⏳ רץ… (אפשר לעזוב את הדף ולחזור)'; sum.className = 'hint'; }
+  else if (p.status === 'done') { sum.textContent = m ? `✔ הסתיים: ${m[1]} הצעות, ${m[2]} נדחו על ידי Claude · $${m[3]}` : '✔ הסתיים'; sum.className = 'hint ok'; }
+  else if (p.status === 'stopped') { sum.textContent = `⏹ נעצר${m ? `: נשמרו ${m[1]} הצעות ו-${m[2]} דחיות` : ''}`; sum.className = 'hint'; }
+  else if (p.status === 'error') { sum.textContent = '⚠️ ההרצה נכשלה: ראו את הפלט למטה'; sum.className = 'hint error'; }
+}
+
+async function pollRun() {
+  clearTimeout(runTimer);
+  try {
+    const before = runStatus;
+    const p = await api({ action: 'progress', since: runSeen });
+    showRun(p);
+    if (p.status === 'running') {
+      runTimer = setTimeout(pollRun, 2000);
+    } else if (before === 'running') {
+      // Finished: the new items, marked, at the top
+      runNewSince = p.started;
+      waiting = null;
+      loadWaiting();
+    }
+  } catch (e) {
+    runTimer = setTimeout(pollRun, 5000);
+  }
+}
+
+async function runOrStop(e) {
+  e.preventDefault();
+  try {
+    if (runStatus === 'running') {
+      await api({ action: 'stop' });
+      return;
+    }
+    const opts = runOptions();
+    sessionStorage.setItem(RUN_KEY, JSON.stringify(Object.fromEntries(RUN_FIELDS.map((id) => [id, $(id).value]))));
+    $('run-log').textContent = '';
+    runSeen = 0;
+    showRun(await api({ action: 'run', ...opts }));
+    runSeen = 1;
+    runTimer = setTimeout(pollRun, 1500);
+  } catch (err) {
+    $('run-summary').textContent = err.message;
+    $('run-summary').className = 'hint error';
+  }
+}
+
+function setupRunForm() {
+  try {
+    const st = JSON.parse(sessionStorage.getItem(RUN_KEY) || '{}');
+    ['run-count', 'run-maxlen', 'run-words'].forEach((id) => { if (st[id]) $(id).value = st[id]; });
+  } catch { /* defaults */ }
+  $('run-panel').addEventListener('submit', runOrStop);
+  ['run-maxlen', 'run-words'].forEach((id) => $(id).addEventListener('change', refreshRunStats));
+}
+
+let runChecked = false;   // the first time in the view: is a run already going (started before a reload)?
+
 function renderWaiting() {
+  if (!runChecked) {
+    runChecked = true;
+    api({ action: 'progress', since: 0 }).then((p) => {
+      if (p.status === 'idle') return;
+      $('run-log').textContent = '';
+      showRun(p);
+      if (p.status === 'running') runTimer = setTimeout(pollRun, 2000);
+    }).catch(() => {});
+  }
   if (!waiting) { loadWaiting(); return; }
+  if (!$('run-category').options.length) fillRunCategories();
   const shown = waitingShown();
-  const kept = shown.filter((x) => x.verdict === 'keep');
-  const refused = shown.filter((x) => x.verdict !== 'keep');
+  const newest = (a, b) => (b.date || '').localeCompare(a.date || '');   // the latest run first
+  const kept = shown.filter((x) => x.verdict === 'keep').sort(newest);
+  const refused = shown.filter((x) => x.verdict !== 'keep').sort(newest);
   const out = [waitingHeader(shown), ...kept.map(waitingRow)];
   if (refused.length) {
     // Claude's rejections: collapsed, at the end; ✔ adopts with a clue you type
@@ -871,6 +975,7 @@ function setup() {
       setStatus(err.message, 'error');
     }
   });
+  setupRunForm();
   load();
 }
 

@@ -86,13 +86,27 @@ def main():
     def run(system, user, schema):
         return claude_cli.run_claude(system, user, schema, model=args.model, timeout=600)
 
-    accepted, rejected, cost = W.shorten(entries, run, W.examples_from(rows, rng=random.Random()), args.batch,
-                                         category=args.category)
+    examples = W.examples_from(rows, rng=random.Random())
     if args.preview:
-        W.add_preview(accepted, rejected, args.category)
-        print(f'\n{len(accepted)} suggested and {len(rejected)} rejected by Claude, waiting in {W.PREVIEW}; cost ${cost:.2f}')
+        # Saved after each batch, so a stopped run (Ctrl+C, or ⏹ in 📚) keeps what was done
+        done = {'accepted': 0, 'rejected': 0, 'cost': 0.0}
+
+        def save(acc, rej):
+            W.add_preview(acc, rej, args.category)
+            done['accepted'] += len(acc)
+            done['rejected'] += len(rej)
+
+        try:
+            _, _, cost = W.shorten(entries, run, examples, args.batch, category=args.category, on_batch=save)
+        except KeyboardInterrupt:
+            print(f'\nstopped; {done["accepted"] + done["rejected"]} entries saved to {W.PREVIEW}', flush=True)
+            print(f'result: suggested {done["accepted"]}, rejected {done["rejected"]}, stopped', flush=True)
+            sys.exit(130)
+        print(f'\n{done["accepted"]} suggested and {done["rejected"]} rejected by Claude, waiting in {W.PREVIEW}; cost ${cost:.2f}')
         print('review them in 📚: מצב → 📥 ממתינים מוויקיפדיה')
+        print(f'result: suggested {done["accepted"]}, rejected {done["rejected"]}, cost ${cost:.2f}')
         return
+    accepted, rejected, cost = W.shorten(entries, run, examples, args.batch, category=args.category)
     # The answer as written is the article's title (e['answer'] is its grid form)
     new_rows = [{'answer': e['title'], 'clue': clue, 'source': 'wikipedia', 'where': e['title']}
                 for e, clue in accepted]

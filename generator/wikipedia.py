@@ -224,6 +224,15 @@ SELECT ?title (COUNT(DISTINCT ?site) AS ?n) WHERE {
 } GROUP BY ?title"""
 
 
+def fame_complete(path=None):
+    """The cache comes from a full fetch (its first line says so)."""
+    path = path or FAME
+    if not os.path.exists(path):
+        return False
+    with open(path, encoding='utf-8') as f:
+        return f.readline().startswith('#complete')
+
+
 def all_sitelinks(timeout=900, log=print):
     """{title: sitelinks} for every Hebrew Wikipedia article, in one QLever
     query (about 2 minutes, ~550k titles; the same counts as sitelinks()).
@@ -245,9 +254,12 @@ def all_sitelinks(timeout=900, log=print):
 
 
 def write_fame(fame, path=None):
+    """The whole cache, marked complete (a full QLever fetch): a title it
+    lacks has no Wikidata item, so it counts as 0 without another fetch."""
     path = path or FAME
     tmp = path + '.tmp'
     with open(tmp, 'w', encoding='utf-8') as f:
+        f.write(f'#complete\t{datetime.date.today().isoformat()}\n')
         f.writelines(f'{t}\t{n}\n' for t, n in fame.items())
     os.replace(tmp, path)
 
@@ -262,6 +274,8 @@ def fetch_fame(titles, path=None, log=print, refresh=False):
     todo = {t for t in titles if t not in fame}
     if not todo and not refresh:
         return fame
+    if todo and not refresh and fame_complete(path):
+        return {**fame, **{t: 0 for t in todo}}        # not in Wikidata: no fame
     log(f'fetching the fame of all Hebrew Wikipedia articles from QLever (one query, about 2 minutes)...')
     try:
         fresh = all_sitelinks(log=log)
@@ -320,13 +334,15 @@ def user_prompt(entries, examples, category=CATEGORY):
     return '\n'.join(lines)
 
 
-def shorten(entries, run, examples=(), batch=50, log=print, category=CATEGORY):
+def shorten(entries, run, examples=(), batch=50, log=print, category=CATEGORY, on_batch=None):
     """(accepted, rejected, cost): accepted = [(entry, clue)], rejected = [(entry, reason)].
-    run(system, user, schema) -> (data, cost) is the Claude call."""
+    run(system, user, schema) -> (data, cost) is the Claude call; on_batch(accepted,
+    rejected), if given, gets each batch's results as soon as it's done (to save them)."""
     accepted, rejected, total = [], [], 0.0
     system = system_prompt()
     for start in range(0, len(entries), batch):
         part = entries[start:start + batch]
+        got_a, got_r = len(accepted), len(rejected)
         data, cost = run(system, user_prompt(part, examples, category), SCHEMA)
         total += cost or 0
         replies = {item['id']: item for item in data.get('items', []) if isinstance(item.get('id'), int)}
@@ -344,7 +360,9 @@ def shorten(entries, run, examples=(), batch=50, log=print, category=CATEGORY):
                 rejected.append((entry, f'{problem}: {clue}'))
             else:
                 accepted.append((entry, clue))
-        log(f'  batch {start // batch + 1}: {len(part)} entries, ${cost or 0:.2f}')
+        if on_batch:
+            on_batch(accepted[got_a:], rejected[got_r:])
+        log(f'  batch {start // batch + 1} of {(len(entries) + batch - 1) // batch}: {len(part)} entries, ${cost or 0:.2f}')
     return accepted, rejected, total
 
 
@@ -390,7 +408,7 @@ def write_preview(items, path=None):
 
 def add_preview(accepted, rejected, category, path=None):
     """A --preview run's results: accepted = [(entry, clue)], rejected = [(entry, reason)]."""
-    today = datetime.date.today().isoformat()
+    today = datetime.datetime.now().strftime('%Y-%m-%d %H:%M')
     with _preview_lock:
         items = read_preview(path)
         for entry, clue, verdict, reason in ([(e, c, 'keep', '') for e, c in accepted]
@@ -443,7 +461,7 @@ _source_cache = {}
 def cached_source(path=None):
     """The source rows, read once (117k rows) until the file changes."""
     path = path or SOURCE
-    stamp = os.path.getmtime(path)
+    stamp = (path, os.path.getmtime(path))
     if _source_cache.get('stamp') != stamp:
         _source_cache.update(stamp=stamp, rows=read_source(path))
     return _source_cache['rows']

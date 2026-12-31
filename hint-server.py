@@ -28,6 +28,7 @@ import os
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -177,6 +178,88 @@ def ask_claude(clue, pattern, anchor, lengths):
             candidates.append({'answer': ans, 'confidence': c.get('confidence', 'low')})
     return {'nudge': str(data.get('nudge', ''))[:400], 'candidates': candidates[:8],
             'cost_usd': cost}
+
+
+# ----- 📥 Running add-wikipedia from 📚 (the waiting view's form) -----
+# One run at a time, as a separate process: the same command as in a terminal
+# (tools/add-wikipedia.py --preview ...), its output kept for the page and
+# echoed here. ⏹ sends it Ctrl+C (SIGINT); it saves after each batch.
+WIKI_TOOL = os.path.join(APP_DIR, 'tools', 'add-wikipedia.py')
+RUN_LIMITS = {'count': (1, 200), 'max_len': (7, 12), 'words': (1, 3)}
+
+
+class ToolRun:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.proc = None
+        self.lines = []
+        self.status = 'idle'        # running | done | stopped | error
+        self.started = ''           # 'YYYY-MM-DD HH:MM', to mark the run's items as new
+        self.options = {}
+
+    def start(self, category, count, max_len, words):
+        with self.lock:
+            if self.status == 'running':
+                raise gen_collection.EditError('הרצה קודמת עדיין פועלת')
+            cmd = [sys.executable, '-u', WIKI_TOOL, '--preview', '--category', category, '--count', str(count),
+                   '--max-len', str(max_len), '--words', str(words)]
+            self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                         text=True, encoding='utf-8', errors='replace', cwd=APP_DIR,
+                                         env={**os.environ, 'PYTHONUNBUFFERED': '1'},
+                                         # A helper started in the background ignores Ctrl+C, and so would the
+                                         # tool; with the default restored, ⏹ (SIGINT) stops it as Ctrl+C does
+                                         preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+            self.lines = [f'▶ {category} · {count} · עד {max_len} אותיות · עד {words} מילים']
+            self.status = 'running'
+            self.started = time.strftime('%Y-%m-%d %H:%M')
+            self.options = {'category': category, 'count': count, 'max_len': max_len, 'words': words}
+            print(f'run: {" ".join(cmd[2:])}', file=sys.stderr)
+        threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
+
+    def _read(self, proc):
+        for line in proc.stdout:
+            line = line.rstrip('\n')
+            print(f'  [add-wikipedia] {line}', file=sys.stderr)
+            with self.lock:
+                self.lines.append(line)
+        proc.stdout.close()
+        code = proc.wait()
+        with self.lock:
+            if self.status == 'running':
+                self.status = 'done' if code == 0 else 'stopped' if code == 130 else 'error'
+
+    def stop(self):
+        with self.lock:
+            if self.status != 'running' or not self.proc:
+                return False
+            self.proc.send_signal(signal.SIGINT)
+            return True
+
+    def progress(self, since=0):
+        with self.lock:
+            summary = next((l for l in reversed(self.lines) if l.startswith('result: ')), '')
+            return {'status': self.status, 'lines': self.lines[since:], 'total': len(self.lines),
+                    'started': self.started, 'options': self.options, 'summary': summary}
+
+
+_tool_run = ToolRun()
+
+
+def run_options(req):
+    """The run form's options, checked: numbers within RUN_LIMITS, and a
+    category that exists in the source (by its exact name)."""
+    out = {}
+    for key, (low, high) in RUN_LIMITS.items():
+        value = req.get(key)
+        if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+            raise gen_collection.EditError(f'ערך לא תקין: {key}')
+        out[key] = value
+    category = req.get('category')
+    names = sorted({r.get('Category', '') for r in gen_wikipedia.cached_source()} - {''})
+    if category not in names:
+        raise gen_collection.EditError('קטגוריה לא מוכרת')
+    out['category'] = category
+    return out
 
 
 # ----- Puzzle generation -----
@@ -490,9 +573,27 @@ class Handler(BaseHTTPRequestHandler):
                 rows = C.read(C.PATH)
                 stats = []
                 if os.path.exists(gen_wikipedia.SOURCE):
-                    stats = gen_wikipedia.stats(gen_wikipedia.cached_source(), rows, gen_wikipedia.read_freq())
+                    max_len, words = req.get('max_len', gen_wikipedia.MAX_LEN), req.get('words', 1)
+                    if not (isinstance(max_len, int) and 3 <= max_len <= 12 and isinstance(words, int) and 1 <= words <= 3):
+                        raise C.EditError('בקשה לא תקינה')
+                    stats = gen_wikipedia.stats(gen_wikipedia.cached_source(), rows, gen_wikipedia.read_freq(),
+                                                max_len=max_len, words=words)
                 self._send(200, {'items': list(gen_wikipedia.read_preview().values()), 'stats': stats}, origin)
                 return
+            elif action == 'run':          # ▶ add-wikipedia --preview, from the form
+                if not os.path.exists(gen_wikipedia.SOURCE):
+                    raise C.EditError('קובץ המקור של ויקיפדיה חסר')
+                o = run_options(req)
+                _tool_run.start(o['category'], o['count'], o['max_len'], o['words'])
+                result = _tool_run.progress()
+            elif action == 'progress':
+                since = req.get('since', 0)
+                if not isinstance(since, int) or since < 0:
+                    raise C.EditError('בקשה לא תקינה')
+                self._send(200, _tool_run.progress(since), origin)
+                return
+            elif action == 'stop':
+                result = {'stopped': _tool_run.stop()}
             elif action == 'adopt':
                 result = {'row': gen_wikipedia.adopt(text['answer'], text['clue'], written=text.get('new_answer'))}
             elif action == 'reject_waiting':
