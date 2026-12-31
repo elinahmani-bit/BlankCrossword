@@ -671,7 +671,13 @@ function waitingHeader(shown) {
 function waitingRow(x) {
   const tr = document.createElement('tr');
   tr.className = 'waiting-row';
-  const answer = cell(tr, 'answer', x.title);
+  // The answer as it will be written (the article's title; edit it, e.g. to
+  // drop a leading ה). Edits are kept on the item, so "adopt all" uses them too.
+  const answerInput = document.createElement('input');
+  answerInput.className = 'edit-answer';
+  answerInput.value = x.written ?? x.title;
+  answerInput.title = `התשובה כפי שתיכנס לאוסף (שם הערך: ${x.title}); אפשר לערוך, למשל להשמיט ה' בהתחלה`;
+  const answer = cell(tr, 'answer', answerInput);
   const link = document.createElement('a');
   link.href = `https://he.wikipedia.org/wiki/${encodeURIComponent(x.title.replace(/ /g, '_'))}`;
   link.target = '_blank';
@@ -679,12 +685,17 @@ function waitingRow(x) {
   link.textContent = ' 🔗';
   link.title = 'הערך בוויקיפדיה';
   answer.append(link);
-  cell(tr, 'len', String(x.answer.length));
+  const lenCell = cell(tr, 'len', String(gridForm(answerInput.value).length));
   const clue = document.createElement('input');
   clue.className = 'edit-clue';
-  clue.value = x.clue;
+  clue.value = x.edited ?? x.clue;
   clue.placeholder = 'הגדרה';
-  clue.addEventListener('keydown', (e) => { if (e.key === 'Enter') adoptWaiting(x, clue.value); });
+  answerInput.addEventListener('input', () => {
+    x.written = answerInput.value;
+    lenCell.textContent = String(gridForm(answerInput.value).length);
+  });
+  clue.addEventListener('input', () => { x.edited = clue.value; });
+  [answerInput, clue].forEach((input) => input.addEventListener('keydown', (e) => { if (e.key === 'Enter') adoptWaiting(x); }));
   const clueCell = cell(tr, 'clue', clue);
   const def = document.createElement('div');
   def.className = 'waiting-def';
@@ -696,14 +707,17 @@ function waitingRow(x) {
   cell(tr, 'source', tag);
   cell(tr, 'where', x.date);
   const actions = cell(tr, 'actions', '');
-  actions.append(button('✔', 'אימוץ: הוספה לאוסף עם ההגדרה (Enter)', () => adoptWaiting(x, clue.value)),
+  actions.append(button('✔', 'אימוץ: הוספה לאוסף עם התשובה וההגדרה (Enter)', () => adoptWaiting(x)),
     button('✖', 'דחייה: לא יוצע שוב', () => rejectWaiting(x)));
   return tr;
 }
 
-async function adoptWaiting(x, clue) {
+// The item as edited on the page (answer and clue), or as suggested
+const adoptBody = (x) => ({ action: 'adopt', answer: x.answer, clue: x.edited ?? x.clue, new_answer: x.written ?? x.title });
+
+async function adoptWaiting(x) {
   try {
-    const { row } = await api({ action: 'adopt', answer: x.answer, clue });
+    const { row } = await api(adoptBody(x));
     rows.push(row);
     waiting.items = waiting.items.filter((y) => y !== x);
     setStatus(`✔ נוסף: ${row.answer} — ${row.clue}`, 'ok');
@@ -731,7 +745,7 @@ async function allWaiting(what, list) {
   const failed = [];
   for (const x of list) {
     try {
-      if (what === 'adopt') rows.push((await api({ action: 'adopt', answer: x.answer, clue: x.clue })).row);
+      if (what === 'adopt') rows.push((await api(adoptBody(x))).row);
       else await api({ action: 'reject_waiting', answer: x.answer });
       waiting.items = waiting.items.filter((y) => y !== x);
       done++;

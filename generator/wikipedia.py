@@ -401,20 +401,25 @@ def add_preview(accepted, rejected, category, path=None):
         write_preview(items, path)
 
 
-def adopt(answer, clue, path=None, collection_path=None):
+def adopt(answer, clue, path=None, collection_path=None, written=None):
     """A waiting item goes into the collection (source wikipedia) with the clue
-    as given (maybe edited). Returns the new row."""
+    as given (maybe edited), and the answer as written (default: the article's
+    title; edited e.g. to drop a leading ה: הכנרת → כנרת). Returns the new row."""
     with _preview_lock:
         items = read_preview(path)
         item = items.get(answer)
         if not item:
             raise collection.EditError('הפריט כבר לא ממתין')
         clue = clean(clue)
-        problem = clue_problem(answer, clue)
+        written = ' '.join(str(written or '').split()) or item['title']
+        grid = collection.grid_form(written)
+        if not grid:
+            raise collection.EditError('חסרה תשובה')
+        problem = clue_problem(grid, clue)
         if problem:
             raise collection.EditError({'no clue': 'חסרה הגדרה', 'clue too long': f'ההגדרה ארוכה מ-{MAX_CLUE_LEN} תווים',
                                         'clue contains the answer': 'ההגדרה מכילה את התשובה'}.get(problem, problem))
-        added, _ = collection.add_many(item['title'], clue, collection_path, source='wikipedia', where=item['title'])
+        added, _ = collection.add_many(written, clue, collection_path, source='wikipedia', where=item['title'])
         del items[answer]
         write_preview(items, path)
         return added[0]

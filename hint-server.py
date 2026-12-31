@@ -494,7 +494,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, {'items': list(gen_wikipedia.read_preview().values()), 'stats': stats}, origin)
                 return
             elif action == 'adopt':
-                result = {'row': gen_wikipedia.adopt(text['answer'], text['clue'])}
+                result = {'row': gen_wikipedia.adopt(text['answer'], text['clue'], written=text.get('new_answer'))}
             elif action == 'reject_waiting':
                 gen_wikipedia.reject_waiting(text['answer'])
                 result = {}

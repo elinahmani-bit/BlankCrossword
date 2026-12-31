@@ -186,6 +186,17 @@ class TestPreview(unittest.TestCase):
         self.assertEqual(set(W.read_preview(self.preview)), {'הארצ'})
         self.assertIn('ספר', W.read_skipped(self.skipped))
 
+    def test_adopt_with_an_edited_answer(self):
+        row = W.adopt('שלומ', 'היפך מלחמה', self.preview, self.coll, written='  שלום ')
+        self.assertEqual((row['answer'], row['where']), ('שלום', 'שלום'))
+        # e.g. without a leading ה; the article's title stays in `where`
+        W.add_preview([({'answer': 'הכנרת', 'title': 'הכנרת', 'definition': 'ימה בצפון'}, 'ימה בצפון')], [], 'מקומות', self.preview)
+        row = W.adopt('הכנרת', 'ימה בצפון', self.preview, self.coll, written='כנרת')
+        self.assertEqual((row['answer'], row['where']), ('כנרת', 'הכנרת'))
+        with self.assertRaises(self.C.EditError):
+            W.adopt('ספר', 'כרך עבה', self.preview, self.coll, written='כרך')   # the edited answer is in the clue
+        self.assertIn('ספר', W.read_preview(self.preview))                      # so it still waits
+
     def test_stats(self):
         source = [row('שלום', 'מצב', grid='שלומ'), row('ספר', 'כרך'), row('יקב', 'מקום'), row('חבל', 'אזור'),
                   row('גן', 'קצר מדי'), row('יין', 'משקה', category='אישים')]
