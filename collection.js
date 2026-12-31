@@ -750,6 +750,7 @@ let runNewSince = '';     // items saved since this time are marked "חדש"
 let runSeen = 0;          // log lines shown so far
 let runTimer = null;
 let runStatus = 'idle';
+let runLogClosed = false; // ✖ on the output box: hidden until the next run
 
 // The form's numbers, kept within the helper's limits (an empty field: the default)
 function runOptions() {
@@ -783,7 +784,7 @@ function refreshRunStats() {
 function showRun(p) {
   const log = $('run-log');
   if (p.lines.length) {
-    log.hidden = false;
+    if (!runLogClosed) $('run-output').hidden = false;
     log.textContent += (log.textContent ? '\n' : '') + p.lines.join('\n');
     log.scrollTop = log.scrollHeight;
   }
@@ -831,6 +832,7 @@ async function runOrStop(e) {
     sessionStorage.setItem(RUN_KEY, JSON.stringify(Object.fromEntries(RUN_FIELDS.map((id) => [id, $(id).value]))));
     $('run-log').textContent = '';
     runSeen = 0;
+    runLogClosed = false;
     showRun(await api({ action: 'run', ...opts }));
     runSeen = 1;
     runTimer = setTimeout(pollRun, 1500);
@@ -846,6 +848,10 @@ function setupRunForm() {
     ['run-count', 'run-maxlen', 'run-words'].forEach((id) => { if (st[id]) $(id).value = st[id]; });
   } catch { /* defaults */ }
   $('run-panel').addEventListener('submit', runOrStop);
+  $('run-log-close').addEventListener('click', () => {
+    runLogClosed = true;
+    $('run-output').hidden = true;
+  });
   ['run-maxlen', 'run-words'].forEach((id) => $(id).addEventListener('change', refreshRunStats));
 }
 

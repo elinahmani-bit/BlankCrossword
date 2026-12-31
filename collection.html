@@ -76,7 +76,9 @@
     #run-panel input[type=number] { width: 64px; }
     #run-log { width: 100%; max-height: 180px; overflow: auto; margin: 0; padding: 6px 8px; background: #f8fafc;
                border: 1px solid var(--line); border-radius: 6px; font-size: 12px; direction: ltr; text-align: left; white-space: pre-wrap; }
-    #run-log[hidden] { display: none; }
+    #run-output { width: 100%; position: relative; }
+    #run-output[hidden] { display: none; }
+    #run-log-close { position: absolute; top: 4px; right: 4px; padding: 0 6px; font-size: 12px; line-height: 1.6; }
     #run-summary.error { color: var(--red); } #run-summary.ok { color: var(--green); }
     .tag.new { background: #dcfce7; color: #166534; margin-inline-start: 4px; }
     /* 🧩 להרחבה: one row per clue, its answers, and the suggestions panel */
@@ -155,7 +157,10 @@
       <label>מילים <input id="run-words" type="number" min="1" max="3" value="1" title="שמות ערכים של עד כמה מילים (ים המלח: 2)"></label>
       <button type="submit" id="run-btn" class="primary">▶ הרץ</button>
       <span id="run-summary" class="hint"></span>
-      <pre id="run-log" hidden></pre>
+      <div id="run-output" hidden>
+        <button type="button" id="run-log-close" title="סגירת הפלט (ההרצה, אם פועלת, ממשיכה)" aria-label="סגירת הפלט">✖</button>
+        <pre id="run-log"></pre>
+      </div>
     </form>
 
     <div id="status" role="status" aria-live="polite"></div>
@@ -166,6 +171,6 @@
     </table>
     <button id="more" hidden>הצג עוד</button>
   </main>
-  <script src="collection.js?v=38085fdc"></script>
+  <script src="collection.js?v=b6a4706b"></script>
 </body>
 </html>
