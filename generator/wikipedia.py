@@ -20,9 +20,16 @@ tools/unwanted-words. So each run adds the next most common words.
 
 import csv
 import datetime
+import json
+import math
 import os
 import random
 import re
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 from . import blocklists
 from . import collection
@@ -31,6 +38,8 @@ ROOT = collection.ROOT
 SOURCE = os.path.join(ROOT, 'Wikipedia', 'categories', 'all_categorized.csv')
 FREQ = os.path.join(ROOT, 'data', 'he_freq_50k.txt')
 SKIPPED = os.path.join(ROOT, 'data', 'wikipedia-skipped.tsv')
+PREVIEW = os.path.join(ROOT, 'data', 'wikipedia-preview.tsv')   # waiting for review in 📚 (--preview)
+PREVIEW_FIELDS = ['answer', 'title', 'clue', 'definition', 'category', 'verdict', 'reason', 'date']
 CATEGORY = 'מושגים ושמות עצם'
 MIN_LEN, MAX_LEN = 3, 7          # the lengths a grid needs most
 MAX_CLUE_LEN = 40
@@ -40,22 +49,13 @@ NIQQUD = re.compile('[֑-ׇ]')
 STUB = re.compile(r'^קטגוריה:|שם משפחה|שמות משפחה|שם פרטי|שמות פרטיים')
 WORD = re.compile(r'^[א-ת]+$')
 
-SYSTEM_PROMPT = """You write clues for a Hebrew crossword in the style of the Israeli newspaper Israel Hayom.
+PROMPT = os.path.join(ROOT, 'docs', 'prompts', 'wikipedia.md')   # editable
 
-For each numbered entry you get an answer and its Wikipedia definition (the article's first sentence). Turn the definition into a crossword clue:
-- Short: 1-4 Hebrew words, at most 30 characters. Match the style of the example clues.
-- The clue must lead a solver to exactly this answer. Use the definition's meaning. If the article is about a rare sense but the word has a familiar everyday sense, clue the familiar sense.
-- Base the clue on the given definition, not on what the word means in another language. A one-word clue must be a Hebrew word that means the same thing; never a loanword whose meaning you know from English or another language (קלויסטר is a cloister walkway in Hebrew, not a monastery, so it is no clue for מנזר).
-- Clue the whole meaning, not a part, a kind or an example of it (not רעמה, בלורית for שיער).
-- Never use the answer itself, a word containing it, or a word of the same root.
-- No slashes, no niqqud, no quotation of the definition's long phrasing.
 
-Set keep=false (and give a short reason) when the entry is not a good crossword answer:
-- the article is about the title of a work (book, story, film, song), a company or brand, or a person, and the word has no common meaning that fits;
-- the answer as written only makes sense as such a title (for example it starts with the article ה because it is a title);
-- the definition does not actually say what the word means;
-- the word is too obscure for a general-audience crossword.
-Otherwise keep=true. Answer every entry."""
+def system_prompt(path=None):
+    """The prompt file, without its <!-- comments -->."""
+    with open(path or PROMPT, encoding='utf-8') as f:
+        return re.sub(r'<!--.*?-->', '', f.read(), flags=re.S).strip()
 
 SCHEMA = {
     'type': 'object',
@@ -92,15 +92,17 @@ def read_freq(path=FREQ):
     return freq
 
 
-def read_skipped(path=SKIPPED):
+def read_skipped(path=None):
+    path = path or SKIPPED
     if not os.path.exists(path):
         return set()
     with open(path, encoding='utf-8') as f:
         return {line.split('\t', 1)[0] for line in f if line.strip() and not line.startswith('#')}
 
 
-def append_skipped(entries, path=SKIPPED):
+def append_skipped(entries, path=None):
     """entries: (answer, reason, title)."""
+    path = path or SKIPPED
     new = not os.path.exists(path)
     today = datetime.date.today().isoformat()
     with open(path, 'a', encoding='utf-8') as f:
@@ -122,23 +124,114 @@ def resolve_category(rows, name):
     return next((n for n in names if category_key(n) == category_key(name)), None), names
 
 
-def select(rows, count, freq, exclude, category=CATEGORY):
-    """The `count` most common new entries of the category:
-    [{'answer', 'title', 'definition'}]. rows: dicts from all_categorized.csv."""
-    best = {}
+def candidates(rows, exclude, category=CATEGORY, max_len=MAX_LEN, words=1):
+    """The category's possible entries, one per answer: a title of up to
+    `words` words (Hebrew letters, single spaces) whose letters number 3 to
+    max_len, with a real definition (not a surname, first name or placeholder).
+    {answer: {'answer', 'title', 'definition'}}; answer is the grid form."""
+    out = {}
+    title_re = re.compile(r'^[א-ת]+( [א-ת]+){0,%d}$' % (max(1, words) - 1))
     for row in rows:
         if category_key(row.get('Category')) != category_key(category):
             continue
         title, answer = row['Word'].strip(), row['Grid_Format'].strip().translate(FINALS)
         definition = clean(row.get('Definition', ''))
-        if (not WORD.match(title) or not WORD.match(answer) or not MIN_LEN <= len(answer) <= MAX_LEN
-                or answer in exclude or answer in best or not definition or STUB.search(definition)):
+        if (not title_re.match(title) or not WORD.match(answer) or not MIN_LEN <= len(answer) <= max_len
+                or answer in exclude or answer in out or not definition or STUB.search(definition)):
             continue
-        count_ = freq.get(title, 0)
-        if count_ > 0:
-            best[answer] = (count_, {'answer': answer, 'title': title, 'definition': definition})
-    ranked = sorted(best.values(), key=lambda cf: (-cf[0], cf[1]['answer']))
-    return [entry for _, entry in ranked[:count]]
+        out[answer] = {'answer': answer, 'title': title, 'definition': definition}
+    return out
+
+
+def fame_score(entry, fame):
+    """log2 of the article's sitelinks (bot-made wikis left out), plus
+    ISRAEL_BONUS when the definition is about Israel (an Israeli village has
+    few articles abroad); None when not looked up yet."""
+    links = fame.get(entry['title'])
+    if links is None:
+        return None
+    return math.log2(1 + links) + (ISRAEL_BONUS if ISRAELI.search(entry['definition']) else 0)
+
+
+def select(rows, count, freq, exclude, category=CATEGORY, rank='fame', fame=None, max_len=MAX_LEN, words=1):
+    """The `count` best new entries of the category: [{'answer', 'title',
+    'definition'}]. rank='fame': by fame_score (fame: {title: sitelinks}, see
+    fetch_fame; entries not looked up come last); rank='freq': only words in
+    the subtitle frequency list, most common first (the original rule)."""
+    entries = candidates(rows, exclude, category, max_len, words).values()
+    if rank == 'freq':
+        ranked = sorted(((freq[e['title']], e) for e in entries if freq.get(e['title'], 0) > 0),
+                        key=lambda se: (-se[0], se[1]['answer']))
+    else:
+        fame = fame or {}
+        scored = [(fame_score(e, fame), e) for e in entries]
+        ranked = sorted(scored, key=lambda se: (se[0] is None, -(se[0] or 0), se[1]['answer']))
+    return [e for _, e in ranked[:count]]
+
+
+# ----- Fame: each article's sitelinks, from Wikidata (cached) -----
+FAME = os.path.join(ROOT, 'data', 'wikipedia-fame.tsv')
+ISRAEL_BONUS = 2
+ISRAELI = re.compile(r'ישראל|ישראלי')
+BOT_WIKIS = {'cebwiki', 'warwiki', 'commonswiki', 'specieswiki', 'metawiki', 'wikidatawiki',
+             'mediawikiwiki', 'sourceswiki', 'outreachwiki', 'wikimaniawiki'}
+USER_AGENT = 'BlankCrossword/1.0 (Hebrew crossword word list; python-urllib)'
+
+
+def read_fame(path=None):
+    """{title: sitelinks} (0 for an article Wikidata doesn't know)"""
+    path = path or FAME
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding='utf-8') as f:
+        return {p[0]: int(p[1]) for p in (line.rstrip('\n').split('\t') for line in f)
+                if len(p) >= 2 and p[1].isdigit()}
+
+
+def sitelinks(titles, timeout=30):
+    """{title: sitelinks} for up to 50 Hebrew Wikipedia titles (Wikidata's
+    wbgetentities; looked up at call time, so tests can replace it)."""
+    url = 'https://www.wikidata.org/w/api.php?' + urllib.parse.urlencode({
+        'action': 'wbgetentities', 'sites': 'hewiki', 'titles': '|'.join(titles), 'props': 'sitelinks', 'format': 'json'})
+    req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
+    for attempt in range(8):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                entities = json.load(resp).get('entities', {})
+            break
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 503) or attempt == 7:
+                raise
+            wait = int(e.headers.get('Retry-After') or 0) or min(300, 15 * 2 ** attempt)
+            print(f'  Wikidata asks to slow down; waiting {wait} s...', flush=True)
+            time.sleep(wait)
+    found = {t: 0 for t in titles}
+    for e in entities.values():
+        links = e.get('sitelinks', {})
+        title = links.get('hewiki', {}).get('title')
+        if title in found:
+            found[title] = sum(1 for k in links if k.endswith('wiki') and k not in BOT_WIKIS)
+    return found
+
+
+def fetch_fame(titles, path=None, log=print):
+    """Look up the titles not in the cache yet (50 per request, 2 seconds
+    between), appending to it as it goes. Returns the whole cache."""
+    path = path or FAME
+    fame = read_fame(path)
+    todo = sorted({t for t in titles if t not in fame})
+    if todo:
+        log(f'looking up the fame of {len(todo)} articles on Wikidata (about {len(todo) // 50 + 1} requests)...')
+    with open(path, 'a', encoding='utf-8') as f:
+        for start in range(0, len(todo), 50):
+            part = sitelinks(todo[start:start + 50])
+            for title, n in part.items():
+                f.write(f'{title}\t{n}\n')
+                fame[title] = n
+            f.flush()
+            if start + 50 < len(todo):
+                time.sleep(2)
+    return fame
 
 
 def leaks(answer, clue):
@@ -158,21 +251,22 @@ def clue_problem(answer, clue):
     return None
 
 
-def user_prompt(entries, examples):
-    lines = ['Example clues from the newspaper (answer — clue):']
+def user_prompt(entries, examples, category=CATEGORY):
+    lines = [f'Category: {category}', '', 'Example clues from the newspaper (answer — clue):']
     lines += [f'{e["answer"]} — {e["clue"]}' for e in examples]
     lines += ['', 'Entries (id. answer — Wikipedia definition):']
     lines += [f'{i}. {e["title"]} — {e["definition"]}' for i, e in enumerate(entries)]
     return '\n'.join(lines)
 
 
-def shorten(entries, run, examples=(), batch=50, log=print):
+def shorten(entries, run, examples=(), batch=50, log=print, category=CATEGORY):
     """(accepted, rejected, cost): accepted = [(entry, clue)], rejected = [(entry, reason)].
     run(system, user, schema) -> (data, cost) is the Claude call."""
     accepted, rejected, total = [], [], 0.0
+    system = system_prompt()
     for start in range(0, len(entries), batch):
         part = entries[start:start + batch]
-        data, cost = run(SYSTEM_PROMPT, user_prompt(part, examples), SCHEMA)
+        data, cost = run(system, user_prompt(part, examples, category), SCHEMA)
         total += cost or 0
         replies = {item['id']: item for item in data.get('items', []) if isinstance(item.get('id'), int)}
         for i, entry in enumerate(part):
@@ -203,7 +297,111 @@ def read_source(path=SOURCE):
         return list(csv.DictReader(f))
 
 
-def excluded(collection_rows, skipped_path=SKIPPED):
-    """Answers never to pick: already collected, rejected before, or in the word lists."""
+def excluded(collection_rows, skipped_path=None, preview_path=None):
+    """Answers never to pick: already collected, rejected before, waiting for
+    review, or in the word lists."""
     return ({collection.grid_form(r['answer']) for r in collection_rows} | {a.translate(FINALS) for a in read_skipped(skipped_path)}
-            | set(blocklists.read_all()))
+            | set(read_preview(preview_path)) | set(blocklists.read_all()))
+
+
+# ----- The waiting area (--preview): reviewed in 📚 before adopting -----
+_preview_lock = threading.Lock()
+
+
+def read_preview(path=None):
+    """{answer (grid form): row}"""
+    path = path or PREVIEW
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding='utf-8', newline='') as f:
+        return {r['answer']: r for r in csv.DictReader(f, delimiter='\t')}
+
+
+def write_preview(items, path=None):
+    path = path or PREVIEW
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8', newline='') as f:
+        w = csv.DictWriter(f, PREVIEW_FIELDS, delimiter='\t', lineterminator='\n', extrasaction='ignore')
+        w.writeheader()
+        w.writerows(items.values())
+    os.replace(tmp, path)
+
+
+def add_preview(accepted, rejected, category, path=None):
+    """A --preview run's results: accepted = [(entry, clue)], rejected = [(entry, reason)]."""
+    today = datetime.date.today().isoformat()
+    with _preview_lock:
+        items = read_preview(path)
+        for entry, clue, verdict, reason in ([(e, c, 'keep', '') for e, c in accepted]
+                                             + [(e, '', 'reject', r) for e, r in rejected]):
+            items[entry['answer']] = {'answer': entry['answer'], 'title': entry['title'], 'clue': clue,
+                                      'definition': entry['definition'], 'category': category,
+                                      'verdict': verdict, 'reason': clean(reason), 'date': today}
+        write_preview(items, path)
+
+
+def adopt(answer, clue, path=None, collection_path=None):
+    """A waiting item goes into the collection (source wikipedia) with the clue
+    as given (maybe edited). Returns the new row."""
+    with _preview_lock:
+        items = read_preview(path)
+        item = items.get(answer)
+        if not item:
+            raise collection.EditError('הפריט כבר לא ממתין')
+        clue = clean(clue)
+        problem = clue_problem(answer, clue)
+        if problem:
+            raise collection.EditError({'no clue': 'חסרה הגדרה', 'clue too long': f'ההגדרה ארוכה מ-{MAX_CLUE_LEN} תווים',
+                                        'clue contains the answer': 'ההגדרה מכילה את התשובה'}.get(problem, problem))
+        added, _ = collection.add_many(item['title'], clue, collection_path, source='wikipedia', where=item['title'])
+        del items[answer]
+        write_preview(items, path)
+        return added[0]
+
+
+def reject_waiting(answer, path=None, skipped_path=None):
+    """A waiting item is rejected: it goes to the skipped list, never offered again."""
+    with _preview_lock:
+        items = read_preview(path)
+        item = items.pop(answer, None)
+        if not item:
+            raise collection.EditError('הפריט כבר לא ממתין')
+        append_skipped([(answer, 'נדחה בסקירה', item['title'])], skipped_path)
+        write_preview(items, path)
+
+
+# ----- Category stats -----
+_source_cache = {}
+
+
+def cached_source(path=None):
+    """The source rows, read once (117k rows) until the file changes."""
+    path = path or SOURCE
+    stamp = os.path.getmtime(path)
+    if _source_cache.get('stamp') != stamp:
+        _source_cache.update(stamp=stamp, rows=read_source(path))
+    return _source_cache['rows']
+
+
+def stats(source, collection_rows, freq, skipped_path=None, preview_path=None, max_len=MAX_LEN, words=1):
+    """[{category, entries, eligible, collected, rejected, waiting, left}] per
+    category: eligible = one word, 3-7 letters, a real definition (what
+    select can pick); collected = already in the collection (from any source);
+    rejected = skipped before or on a word list; waiting = in the preview."""
+    have = {collection.grid_form(r['answer']) for r in collection_rows}
+    rejected = {a.translate(FINALS) for a in read_skipped(skipped_path)} | set(blocklists.read_all())
+    waiting = set(read_preview(preview_path))
+    counts = {}
+    for row in source:
+        counts[row.get('Category', '')] = counts.get(row.get('Category', ''), 0) + 1
+    out = []
+    for category, entries in sorted(counts.items(), key=lambda kv: -kv[1]):
+        if not category:
+            continue
+        eligible = set(candidates(source, set(), category, max_len, words))
+        collected = eligible & have
+        rej = (eligible & rejected) - collected
+        wait = (eligible & waiting) - collected - rej
+        out.append({'category': category, 'entries': entries, 'eligible': len(eligible), 'collected': len(collected),
+                    'rejected': len(rej), 'waiting': len(wait), 'left': len(eligible - collected - rej - wait)})
+    return out

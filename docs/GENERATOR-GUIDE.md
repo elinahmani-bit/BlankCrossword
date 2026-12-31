@@ -58,7 +58,7 @@ Run it when you save newly solved puzzles. The helper notices the changed file o
 
 Open it with **📚** next to 🎲 in the app, or at http://127.0.0.1:8765/collection.html. It needs the helper (`./startHint.sh`).
 
-- **Search:** by text (in the answer or the clue), or by a letter pattern (`ש??ה`: `?` is any letter, and the pattern sets the length). Filter by length, source, and state (in use / not in use); sort by answer, length or source.
+- **Search:** by text (in the answer or the clue). Filter by length, source, and state (in use / not in use); sort by answer, length or source.
 - **✏️ Edit** the answer or the clue (Enter saves, Esc cancels). A new spelling of the same answer (the same letters, e.g. `קבונקי` → `קב ונקי`) applies to all the answer's clues. **🗑 Delete** (a second click confirms). **➕ Add** at the top: one clue with one answer or several, separated by commas (`גאז, ראפ`); answers it already has are skipped. The add form and the filters stay in place while the list scrolls (on a window under 640px tall they scroll away). **Double-click a row** to copy its clue, with all the answers it has, into the add form: then type more answers after the last comma, or change the clue to give the same answers a new one. After adding, the list shows the clue with all its answers (or, after a new clue, the answer with all its clues). **↩ חזרה לשורה** then returns to the list as it was, with its search and filters, scrolled to the double-clicked row, so you can go on browsing from there.
 - **🚫** stops using an answer in new puzzles (all its clues). It adds the answer to `tools/unwanted-words`, like 👎. **✅** brings it back. Answers in `blocked-words` show as "חסום" and can only be changed in the file.
 
@@ -85,12 +85,15 @@ In the editor, choose **מצב → הצעות כתיב**. Each suggestion shows 
 python3 tools/add-wikipedia.py                 # the next 200 entries (about $0.40)
 python3 tools/add-wikipedia.py --dry-run       # only show which entries would be picked
 python3 tools/add-wikipedia.py --count 100 --category "מקומות וגאוגרפיה"
+python3 tools/add-wikipedia.py --stats         # per category: how many can be picked, collected, rejected, waiting, left
+python3 tools/add-wikipedia.py --count 50 --category "מקומות וגאוגרפיה" --preview   # into the waiting area, to review first
+python3 tools/add-wikipedia.py --count 50 --max-len 10 --words 2 --preview          # also longer answers and two-word titles (ים המלח)
 ```
 
 The source is `Wikipedia/categories/all_categorized.csv`, built by your scripts in `Wikipedia/`. Its definitions are the articles' first sentences. The tool works in three steps:
 
-1. **Select:** from the category (default "מושגים ושמות עצם"; commas and spaces in the name don't matter, so "טבע מדע ורפואה" or the file name טבע_מדע_ורפואה also work, and an unknown name lists the real ones), it keeps single words of 3–7 letters and drops placeholder definitions ("קטגוריה:…") and surnames or first names. It ranks the rest by how common the word is in the subtitle frequency list (`data/he_freq_50k.txt`) and takes the top `--count`.
-2. **Shorten:** Claude gets 50 entries per call, with 40 of your solved clues as style examples. It turns each definition into a short clue, or rejects the entry (the title of a work, a brand, a name, an obscure word). Code then rejects a clue that contains the answer (חצי → "מחצית"), is over 40 characters, or contains `/`.
+1. **Select:** from the category (default "מושגים ושמות עצם"; commas and spaces in the name don't matter, so "טבע מדע ורפואה" or the file name טבע_מדע_ורפואה also work, and an unknown name lists the real ones), it keeps single words of 3–7 letters (`--max-len` and `--words` widen this: `--words 2` takes titles like "ים המלח", whose answer as written keeps the space) and drops placeholder definitions ("קטגוריה:…") and surnames or first names. It ranks the rest by **fame**, the article's sitelinks on Wikidata (how many language editions have it), as 🧭 does, and takes the top `--count`. Bot-made wikis (Cebuano, Waray), which have articles on every village in the world, aren't counted, and a definition about Israel gets 2 more points (an Israeli village has few articles abroad). The sitelinks are looked up once per article, free, and cached in `data/wikipedia-fame.tsv`. The first run on a category takes a few minutes, because Wikidata asks to slow down; later runs need only the new entries. `--rank freq` uses the old rule instead: only words in the subtitle frequency list (`data/he_freq_50k.txt`), most common first. That rule picked places whose names are ordinary words (אדירים, מנוחה), which is what went wrong in geography.
+2. **Shorten:** Claude gets 50 entries per call, with the category's name and 40 of your solved clues as style examples. It turns each definition into a short clue, or rejects the entry (the title of a work, a brand, a name, an obscure word, a village abroad). **The category decides which meaning it clues:** in "מושגים ושמות עצם" the familiar everyday sense when the article is about a rare one; in every other category the article's subject (אדירים → "מושב בחבל תענך", not "עצומים"). The prompt is `docs/prompts/wikipedia.md`: edit it freely, and try a change with `--count 20 --preview`. Code then rejects a clue that contains the answer (חצי → "מחצית"), is over 40 characters, or contains `/`.
 3. **Save:** accepted entries are added to the collection (`source=wikipedia`). Rejected ones go to `data/wikipedia-skipped.tsv` with the reason.
 
 The prompt tells Claude to base the clue on the definition, not on the word's meaning in another language, and to clue the whole meaning, not a kind or example of it. Both came from mistakes in generated puzzles: קלויסטר for מנזר (in Hebrew it's the walkway around a monastery's courtyard), and רעמה, בלורית for שיער.
@@ -104,7 +107,11 @@ python3 tools/check-wikipedia-clues.py --all   # every Wikipedia clue
 
 Claude checks each clue against its Wikipedia definition and writes the suspects, with the problem and a suggested clue, to `data/clue-check.tsv`. Nothing in the collection changes; fix what you agree with in the 📚 editor. The check catches clues that are too narrow, vague, or about a rare sense. It does not catch a loanword Claude itself misunderstands (it believes קלויסטר means מנזר, from the German *Kloster*), so those still need your eye.
 
-**How it remembers:** a word is never picked again if it's already in the collection, in `wikipedia-skipped.tsv`, or in either word list. So each run takes the next most common words.
+**Reviewing before adopting (`--preview`):** the results go to `data/wikipedia-preview.tsv` instead of the collection, and nothing else changes. In 📚, **מצב → 📥 ממתינים מוויקיפדיה (N)** lists them: the answer with 🔗 to the article, the suggested clue (edit it in place), the Wikipedia definition in grey, and the category. **✔** (or Enter in the clue) adopts it into the collection (`source=wikipedia`); **✖** rejects it to the skipped list; untouched items wait for later. "✔ אמץ את כל המוצגים" and "✖ דחה את כל המוצגים" act on what the category menu shows, after a second click to confirm. Claude's own rejections are at the end, collapsed ("נדחו על ידי Claude"), with its reason: type a clue and ✔ to adopt one anyway. The top of the view shows the same per-category numbers as `--stats`.
+
+**Category stats:** *eligible* = one word, 3–7 letters, a real definition (what a run can pick); *collected* = already in the collection from any source; *rejected* = skipped before or on a word list; *waiting* = in the preview; *left* = what the next runs can still pick. As of 2026-12-31: מושגים ושמות עצם 5,843 left, מקומות וגאוגרפיה 3,534, טבע, מדע ורפואה 907, תרבות, אמנות ובידור 715, אישים 442, היסטוריה, צבא ופוליטיקה 117, ספורט 30. (With the old frequency rule, the main category was used up and the others had 3–261 left.)
+
+**How it remembers:** a word is never picked again if it's already in the collection, in `wikipedia-skipped.tsv`, waiting in `wikipedia-preview.tsv`, or in either word list. Changing the rules (`--max-len`, `--words`, `--rank`) doesn't bring any of those back. On 2026-12-31, Claude's 286 rejections from the old runs (under the old prompt and the frequency rule) were cleared from the skipped list, so they get a second look; the pairs you deleted in 📚 were kept. So each run takes the next most common words.
 
 **Removing a Wikipedia entry:** delete it in the editor (📚), which also records it as skipped. (Deleting the line from the file by hand doesn't, so the next run would pick it again.)
 
@@ -125,7 +132,7 @@ Wikidata has places, people and things with a Hebrew name and a short Hebrew des
 
 ### More answers for a category clue (🧩 להרחבה)
 Many clues name a category: עיר באיטליה, יסוד כימי, צייר צרפתי. More answers for them make puzzles more varied.
-1. **The list:** in 📚, the "מצב" menu → **🧩 להרחבה**. It shows each clue once, with its answers, most answers first. A clue is listed if it has 2 or more answers, or starts with a category word (עיר, נהר, הר, מדינה, צייר, סוג, קיבוץ…; `CATEGORY_WORDS` in `generator/expand.py`). The search box, pattern and length filter still apply.
+1. **The list:** in 📚, the "מצב" menu → **🧩 להרחבה**. It shows each clue once, with its answers, most answers first. A clue is listed if it has 2 or more answers, or starts with a category word (עיר, נהר, הר, מדינה, צייר, סוג, קיבוץ…; `CATEGORY_WORDS` in `generator/expand.py`). The search box and length filter still apply.
 2. **🔎 עוד תשובות:** the helper sends Claude the clue and its answers, and asks for up to 15 more well-known ones that fit exactly. It takes about 10 seconds and costs 1–2 cents (shown in the status line). Each suggestion is then looked up on Hebrew Wikipedia. One with no article is grey, marked "?", and starts unticked. One already in the collection ("באוסף: …" shows its other clues) also starts unticked: adding it gives the word another clue, not a new word. The rest start ticked, with 🔗 to the article.
    - The kind the clue names is dropped, as in your collection: for "הר באפריקה", הר קניה becomes קניה (but הר השולחן stays whole). The Wikipedia check still uses the full name.
    - Claude's note under the list may warn about doubtful ones (e.g. הר סיני is in Asia).
@@ -234,9 +241,14 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | `--category` | מושגים ושמות עצם | Category in all_categorized.csv |
 | `--batch` | 50 | Entries per Claude call |
 | `--model` | `opus` (or `HINT_MODEL`) | Claude model |
+| `--rank` | `fame` | `fame`: by sitelinks (cached in `data/wikipedia-fame.tsv`); `freq`: only words in the subtitle frequency list |
+| `--max-len` | 7 | Longest answer, in letters |
+| `--words` | 1 | Titles of up to this many words |
+| `--preview` | off | Into the waiting area (`data/wikipedia-preview.tsv`), to review in 📚 |
+| `ISRAEL_BONUS`, `BOT_WIKIS` | 2; ceb, war… | Fame bonus for a definition about Israel; wikis not counted |
 | `MIN_LEN`, `MAX_LEN` | 3, 7 | Answer lengths picked |
 | `MAX_CLUE_LEN` | 40 | Longest clue accepted |
-| `SYSTEM_PROMPT` | | The rules for clues and for rejecting entries |
+| `docs/prompts/wikipedia.md` | | The prompt: rules for clues and for rejecting entries |
 
 ### Pattern (`generator/pattern.py`), applies after a helper restart
 
@@ -286,6 +298,7 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | `collection.html`, `collection.js` | the collection editor (📚) | yes |
 | `candidates.html`, `candidates.js`, `generator/wikidata.py`, `tools/wikidata-download.py` | picking Wikidata items (🧭) | yes |
 | `tools/review-answers.py`, `generator/review.py` | spelling suggestions for the editor | yes |
+| `docs/prompts/wikipedia.md` | the prompt for Wikipedia clues | yes |
 | `generator/hints.py`, `tools/write-hints.py`, `docs/prompts/hints.md` | prepared 💡 hints for generated puzzles, and their prompt | yes |
 | `generator/expand.py` | 🧩 more answers for category clues (Claude + Wikipedia check) | yes |
 | `hint-server.py` | helper: `/hint`, `/generate`, `/unwanted`, `/collection`, and serves the app | yes |
@@ -293,10 +306,12 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | `data/collection.tsv` | the collection | **no** |
 | `data/imported-puzzles` | puzzles already imported, skipped by later imports | **no** |
 | `data/wikipedia-skipped.tsv` | Wikipedia entries rejected, never picked again | **no** |
+| `data/wikipedia-preview.tsv` | Wikipedia entries waiting for review in 📚 (`--preview`) | **no** |
 | `data/hints.tsv` | prepared hints per pair | **no** |
 | `data/expand-done.tsv` | clues marked visited in the 🧩 list | **no** |
 | `data/wikidata-candidates.tsv`, `data/wikidata-rejected.tsv` | Wikidata items with their fame; items rejected in 🧭 | **no** |
-| `data/he_freq_50k.txt` | subtitle frequency list, used to rank Wikipedia entries and for spelling suggestions | **no** |
+| `data/he_freq_50k.txt` | subtitle frequency list, used for spelling suggestions (and `add-wikipedia.py --rank freq`) | **no** |
+| `data/wikipedia-fame.tsv` | each Wikipedia article's sitelinks, for ranking by fame | **no** |
 | `data/answer-suggestions.tsv`, `data/answer-suggestions-dismissed.tsv` | open and dismissed spelling suggestions | **no** |
 | `data/written-titles.tsv`, `data/plain-titles.txt`, `data/split-counts.tsv` | Wikipedia/Wiktionary titles and phrase counts for the suggestions | **no** |
 | `data/samples/` | puzzles from `python3 -m generator.clues` | **no** |

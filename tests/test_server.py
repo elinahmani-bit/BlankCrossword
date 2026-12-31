@@ -156,6 +156,27 @@ class TestServer(unittest.TestCase):
             self.assertEqual(self.post('/unwanted', body)[0], 400, body)
         self.assertEqual(self.post('/unwanted', {'word': 'שלום'}, origin=None)[0], 403)
 
+    def test_waiting_wikipedia(self):
+        import tempfile
+        C, W = server.gen_collection, server.gen_wikipedia
+        saved = (C.PATH, W.PREVIEW, W.SKIPPED, W.SOURCE)
+        with tempfile.TemporaryDirectory() as tmp:
+            C.PATH, W.PREVIEW, W.SKIPPED = (os.path.join(tmp, n) for n in ('c.tsv', 'p.tsv', 's.tsv'))
+            W.SOURCE = os.path.join(tmp, 'none.csv')                       # no source: no stats
+            try:
+                C.write([], C.PATH)
+                entry = {'answer': 'שלומ', 'title': 'שלום', 'definition': 'מצב של היעדר מלחמה'}
+                W.add_preview([(entry, 'היפך מלחמה'), ({**entry, 'answer': 'ספר', 'title': 'ספר'}, 'כרך')], [], 'מושגים')
+                status, data = self.post('/collection', {'action': 'waiting'})
+                self.assertEqual((status, len(data['items']), data['stats']), (200, 2, []))
+                status, data = self.post('/collection', {'action': 'adopt', 'answer': 'שלומ', 'clue': 'היפך מלחמה'})
+                self.assertEqual((status, data['row']['answer'], data['row']['source']), (200, 'שלום', 'wikipedia'))
+                self.assertEqual(self.post('/collection', {'action': 'adopt', 'answer': 'שלומ', 'clue': 'x'})[0], 409)
+                self.assertEqual(self.post('/collection', {'action': 'reject_waiting', 'answer': 'ספר'})[0], 200)
+                self.assertEqual(self.post('/collection', {'action': 'waiting'})[1]['items'], [])
+            finally:
+                C.PATH, W.PREVIEW, W.SKIPPED, W.SOURCE = saved
+
     def test_prepared_hints(self):
         import tempfile
         C, H = server.gen_collection, server.gen_hints

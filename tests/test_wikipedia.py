@@ -39,7 +39,7 @@ class TestSelect(unittest.TestCase):
         self.assertEqual(W.resolve_category(rows, 'טבע'), (None, ['אישים', 'טבע, מדע ורפואה']))
 
     def test_select(self):
-        picked = W.select(self.ROWS, 10, self.FREQ, exclude={'חבל'})
+        picked = W.select(self.ROWS, 10, self.FREQ, exclude={'חבל'}, rank='freq')
         self.assertEqual([(e['answer'], e['title'], e['definition']) for e in picked], [
             ('שלומ', 'שלום', 'מצב של היעדר מלחמה'),
             ('ספר', 'ספר', 'טקסט מודפס שדפיו כרוכים'),
@@ -47,7 +47,37 @@ class TestSelect(unittest.TestCase):
         ])
 
     def test_count_takes_the_most_common(self):
-        self.assertEqual([e['answer'] for e in W.select(self.ROWS, 2, self.FREQ, {'חבל'})], ['שלומ', 'ספר'])
+        self.assertEqual([e['answer'] for e in W.select(self.ROWS, 2, self.FREQ, {'חבל'}, rank='freq')], ['שלומ', 'ספר'])
+
+    def test_by_fame(self):
+        # Every single word counts (נדיר too, though it isn't in the frequency list), best known first;
+        # an Israeli place gets a bonus; entries not looked up yet come last
+        rows = self.ROWS + [row('מלאה', 'מושב בחבל תענך בישראל'), row('קורוב', 'כפר בפולין')]
+        fame = {'שלום': 100, 'ספר': 3, 'מראה': 50, 'נדיר': 60, 'מלאה': 7, 'קורוב': 20}
+        picked = [e['answer'] for e in W.select(rows, 10, {}, {'חבל'}, rank='fame', fame=fame)]
+        self.assertEqual(picked, ['שלומ', 'נדיר', 'מראה', 'מלאה', 'קורוב', 'ספר'])
+        self.assertEqual(W.select(rows, 10, {}, {'חבל'}, fame={})[0]['answer'], 'מלאה')   # none looked up: by answer
+
+    def test_words_and_max_len(self):
+        rows = [row('ים המלח', 'אגם מלוח', grid='ימהמלח'), row('תל אביב יפו', 'עיר', grid='תלאביביפו'),
+                row('ירושלים', 'בירת ישראל', grid='ירושלימ'), row('אנציקלופדיה', 'מאגר ידע', grid='אנציקלופדיה')]
+        found = lambda **kw: sorted(e['title'] for e in W.candidates(rows, set(), CAT, **kw).values())  # noqa: E731
+        self.assertEqual(found(), ['ירושלים'])                                   # the defaults: 1 word, up to 7
+        self.assertEqual(found(words=2), ['ים המלח', 'ירושלים'])                 # 3 words still out
+        self.assertEqual(found(words=3, max_len=11), ['אנציקלופדיה', 'ים המלח', 'ירושלים', 'תל אביב יפו'])
+
+    def test_fetch_fame_caches(self):
+        asked, real = [], W.sitelinks
+        W.sitelinks = lambda titles: asked.append(list(titles)) or {t: len(t) for t in titles}
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                path = os.path.join(tmp, 'fame.tsv')
+                self.assertEqual(W.fetch_fame(['שלום', 'ספר'], path, log=lambda *a: None), {'שלום': 4, 'ספר': 3})
+                W.fetch_fame(['שלום', 'ספר', 'מראה'], path, log=lambda *a: None)
+                self.assertEqual(asked, [['ספר', 'שלום'], ['מראה']])              # only the new one the 2nd time
+                self.assertEqual(W.read_fame(path), {'שלום': 4, 'ספר': 3, 'מראה': 4})
+        finally:
+            W.sitelinks = real
 
 
 class TestShorten(unittest.TestCase):
@@ -88,6 +118,19 @@ class TestShorten(unittest.TestCase):
         self.assertEqual(sizes, [2, 2, 1])
 
 
+class TestPrompt(unittest.TestCase):
+    def test_prompt_file_and_category(self):
+        sent = []
+        run = lambda system, user, schema: sent.append((system, user)) or ({'items': []}, 0)  # noqa: E731
+        W.shorten([{'answer': 'אדירימ', 'title': 'אדירים', 'definition': 'מושב בחבל תענך'}], run,
+                  log=lambda *a: None, category='מקומות וגאוגרפיה')
+        system, user = sent[0]
+        self.assertNotIn('<!--', system)                       # the file's notes aren't sent
+        self.assertIn('Any other category', system)
+        self.assertTrue(user.startswith('Category: מקומות וגאוגרפיה'))
+        self.assertIn('0. אדירים — מושב בחבל תענך', user)
+
+
 class TestSkipped(unittest.TestCase):
     def test_round_trip(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -98,6 +141,50 @@ class TestSkipped(unittest.TestCase):
             self.assertEqual(W.read_skipped(path), {'הארצ', 'ואנ'})
             self.assertLessEqual({'יקב', 'הארצ', 'ואנ'}, W.excluded([{'answer': 'יקב'}], path))
 
+
+
+class TestPreview(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        j = lambda n: os.path.join(self.tmp.name, n)  # noqa: E731
+        self.preview, self.skipped, self.coll = j('preview.tsv'), j('skipped.tsv'), j('c.tsv')
+        from generator import collection as C
+        self.C = C
+        C.write([{'answer': 'יקב', 'clue': 'מקום ייצור יין', 'source': 'puzzle', 'where': 'x'}], self.coll)
+        entry = lambda a, t: {'answer': a, 'title': t, 'definition': f'הגדרה של {t}'}  # noqa: E731
+        W.add_preview([(entry('שלומ', 'שלום'), 'היפך מלחמה'), (entry('ספר', 'ספר'), 'כרך')],
+                      [(entry('הארצ', 'הארץ'), 'שם של עיתון')], 'מושגים', self.preview)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_waiting_items_are_not_picked_again(self):
+        items = W.read_preview(self.preview)
+        self.assertEqual({a: i['verdict'] for a, i in items.items()}, {'שלומ': 'keep', 'ספר': 'keep', 'הארצ': 'reject'})
+        self.assertLessEqual({'שלומ', 'הארצ'}, W.excluded([], self.skipped, self.preview))
+
+    def test_adopt_and_reject(self):
+        row = W.adopt('שלומ', 'ההפך ממלחמה', self.preview, self.coll)     # with an edited clue
+        self.assertEqual((row['answer'], row['clue'], row['source'], row['where']), ('שלום', 'ההפך ממלחמה', 'wikipedia', 'שלום'))
+        self.assertIn('שלום', [r['answer'] for r in self.C.read(self.coll)])
+        with self.assertRaises(self.C.EditError):
+            W.adopt('ספר', 'ספר טוב', self.preview, self.coll)                 # the clue has the answer
+        with self.assertRaises(self.C.EditError):
+            W.adopt('שלומ', 'שוב', self.preview, self.coll)                     # no longer waiting
+        W.reject_waiting('ספר', self.preview, self.skipped)
+        self.assertEqual(set(W.read_preview(self.preview)), {'הארצ'})
+        self.assertIn('ספר', W.read_skipped(self.skipped))
+
+    def test_stats(self):
+        source = [row('שלום', 'מצב', grid='שלומ'), row('ספר', 'כרך'), row('יקב', 'מקום'), row('חבל', 'אזור'),
+                  row('גן', 'קצר מדי'), row('יין', 'משקה', category='אישים')]
+        freq = {}                                               # not needed: every single word counts
+        W.append_skipped([('חבל', 'x', 'חבל')], self.skipped)
+        W.reject_waiting('ספר', self.preview, self.skipped)
+        stats = {c['category']: c for c in W.stats(source, self.C.read(self.coll), freq, self.skipped, self.preview)}
+        self.assertEqual(stats[CAT], {'category': CAT, 'entries': 5, 'eligible': 4, 'collected': 1,
+                                      'rejected': 2, 'waiting': 1, 'left': 0})
+        self.assertEqual(stats['אישים']['left'], 1)
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
 """Add the next most common Wikipedia entries to the collection, with clues by Claude.
 
-    python3 tools/add-wikipedia.py [--count 200] [--category "מושגים ושמות עצם"] [--dry-run]
+    python3 tools/add-wikipedia.py [--count 200] [--category "מושגים ושמות עצם"] [--preview] [--dry-run]
+    python3 tools/add-wikipedia.py --stats [--max-len 10] [--words 2]
 
-Picks the most common single words (3-7 letters) of the category that were
-never picked before, asks Claude (one call per 50) to shorten each Wikipedia
+--preview puts the results in data/wikipedia-preview.tsv instead, to review
+in 📚 (מצב → 📥 ממתינים מוויקיפדיה): adopt or reject each item there.
+--stats prints, per category, how many entries can be picked, how many are
+already in the collection, rejected, waiting, and left.
+
+Picks the best known single words (3-7 letters) of the category that were
+never picked before (by the article's sitelinks on Wikidata, looked up once
+and cached in data/wikipedia-fame.tsv; --rank freq: by the subtitle
+frequency list, as before), asks Claude (one call per 50) to shorten each Wikipedia
 definition into a crossword clue or reject the entry, then appends accepted
 entries to data/collection.tsv (source 'wikipedia') and rejected ones to
 data/wikipedia-skipped.tsv. See generator/wikipedia.py. Costs about $0.01 per
@@ -31,6 +39,12 @@ def main():
     parser.add_argument('--batch', type=int, default=50)
     parser.add_argument('--model', default=claude_cli.MODEL)
     parser.add_argument('--dry-run', action='store_true', help='show the selection only; no Claude calls, nothing written')
+    parser.add_argument('--preview', action='store_true', help='write to the waiting area (reviewed in 📚), not the collection')
+    parser.add_argument('--rank', choices=('fame', 'freq'), default='fame',
+                        help='fame: by the article\'s sitelinks on Wikidata (default); freq: only words in the subtitle frequency list')
+    parser.add_argument('--max-len', type=int, default=W.MAX_LEN, help=f'longest answer, in letters (default {W.MAX_LEN})')
+    parser.add_argument('--words', type=int, default=1, help='titles of up to this many words (default 1; "ים המלח" is 2)')
+    parser.add_argument('--stats', action='store_true', help='per category: eligible, collected, rejected, waiting, left')
     args = parser.parse_args()
 
     for path, how in ((W.SOURCE, 'run the scripts in Wikipedia/'), (W.FREQ, 'the subtitle frequency list'),
@@ -39,17 +53,31 @@ def main():
             sys.exit(f'{path} not found ({how})')
     rows = collection.read()
     source = W.read_source()
+    if args.stats:
+        print(f'{"eligible":>9} {"collected":>9} {"rejected":>9} {"waiting":>8} {"left":>6}   category (entries)')
+        for c in W.stats(source, rows, W.read_freq(), max_len=args.max_len, words=args.words):
+            print(f'{c["eligible"]:9} {c["collected"]:9} {c["rejected"]:9} {c["waiting"]:8} {c["left"]:6}   {c["category"]} ({c["entries"]})')
+        print(f'eligible: up to {args.words} word(s), 3-{args.max_len} letters, a real definition · '
+              'collected: in the collection from any source')
+        return
     category, names = W.resolve_category(source, args.category)
     if not category:
         sys.exit(f'no category "{args.category}"; the categories are: ' + ' · '.join(f'"{n}"' for n in names))
     args.category = category
-    entries = W.select(source, args.count, W.read_freq(), W.excluded(rows), category)
+    exclude = W.excluded(rows)
+    fame = None
+    if args.rank == 'fame':
+        # Look up the fame of the category's entries not looked up before (free, cached in data/wikipedia-fame.tsv)
+        titles = [e['title'] for e in W.candidates(source, exclude, category, args.max_len, args.words).values()]
+        fame = W.fetch_fame(titles)
+    entries = W.select(source, args.count, W.read_freq(), exclude, category, args.rank, fame, args.max_len, args.words)
     by_len = collections.Counter(len(e['answer']) for e in entries)
-    print(f'selected {len(entries)} entries from "{args.category}" '
+    print(f'selected {len(entries)} entries from "{args.category}" by {args.rank} '
           f'(by length: {" · ".join(f"{n}: {by_len[n]}" for n in sorted(by_len))})')
     if args.dry_run:
         for e in entries:
-            print(f'  {e["title"]:10} {e["definition"][:90]}')
+            score = W.fame_score(e, fame) if fame is not None else None
+            print(f'  {e["title"]:10} {"" if score is None else f"{score:4.1f}  "}{e["definition"][:80]}')
         return
     if not entries:
         return
@@ -57,7 +85,13 @@ def main():
     def run(system, user, schema):
         return claude_cli.run_claude(system, user, schema, model=args.model, timeout=600)
 
-    accepted, rejected, cost = W.shorten(entries, run, W.examples_from(rows, rng=random.Random()), args.batch)
+    accepted, rejected, cost = W.shorten(entries, run, W.examples_from(rows, rng=random.Random()), args.batch,
+                                         category=args.category)
+    if args.preview:
+        W.add_preview(accepted, rejected, args.category)
+        print(f'\n{len(accepted)} suggested and {len(rejected)} rejected by Claude, waiting in {W.PREVIEW}; cost ${cost:.2f}')
+        print('review them in 📚: מצב → 📥 ממתינים מוויקיפדיה')
+        return
     # The answer as written is the article's title (e['answer'] is its grid form)
     new_rows = [{'answer': e['title'], 'clue': clue, 'source': 'wikipedia', 'where': e['title']}
                 for e, clue in accepted]

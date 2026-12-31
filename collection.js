@@ -23,7 +23,7 @@ let editing = null; // the row being edited
 const regular = (s) => s.replace(/[םןץףך]/g, (c) => FINALS[c]);
 // Answers are kept as written ("קב ונקי", "ג'מייקה"); the grid form is the
 // letters alone, without final forms ("קבונקי"): the word lists, search,
-// patterns and lengths use it
+// and lengths use it
 const gridForm = (s) => regular(s.replace(/[^א-ת]/g, ''));
 const offState = (answer) => {
   const g = gridForm(answer);
@@ -54,6 +54,7 @@ async function load() {
     suggestions = data.suggestions || {};
     hints = data.hints || {};
     restoreState();
+    if (!waiting) api({ action: 'waiting' }).then((w) => { waiting = waiting || w; renderStats(); }).catch(() => {});
   } catch (e) {
     $('stats').textContent = '';
     setStatus(`לא ניתן לטעון את האוסף: ${e.message}. ` +
@@ -64,15 +65,12 @@ async function load() {
 function filtered() {
   const q = $('q').value.trim();
   const qAnswer = gridForm(q);
-  const pattern = regular($('pattern').value.replace(/\s/g, ''));
-  const patternRe = pattern ? new RegExp('^' + pattern.replace(/[^א-ת]/g, '.') + '$') : null;
   const len = Number($('len').value) || 0;
   const source = $('source').value;
   const state = $('state').value;
   const list = rows.filter((r) => {
     const g = gridForm(r.answer);
     if (q && !r.clue.includes(q) && !(qAnswer && g.includes(qAnswer))) return false;
-    if (patternRe && !patternRe.test(g)) return false;
     if (len && g.length !== len) return false;
     if (source && r.source !== source) return false;
     if (state === 'in' && offState(r.answer)) return false;
@@ -99,6 +97,7 @@ function renderStats() {
   const parts = Object.entries(bySource).map(([s, n]) => `${SOURCE_NAMES[s] || s} ${n}`);
   const open = Object.keys(suggestions).length;
   $('suggest-option').textContent = `הצעות כתיב (${open})`;
+  if (waiting) $('waiting-option').textContent = `📥 ממתינים מוויקיפדיה (${waiting.items.filter((x) => x.verdict === 'keep').length})`;
   const withHints = rows.filter((r) => hints[hintKey(r.answer, r.clue)]).length;
   $('hints-option').textContent = `💡 עם רמזים (${withHints})`;
   $('nohints-option').textContent = `בלי רמזים (${rows.length - withHints})`;
@@ -171,7 +170,7 @@ function rowView(r) {
 // form, to add more answers to the clue (or the same answers to a new clue)
 let copiedFrom = null;   // the row last copied to the add form
 let backTo = null;       // the list as it was then: { row, filters, shown, scroll }
-const FILTERS = ['q', 'pattern', 'len', 'source', 'state', 'sort'];
+const FILTERS = ['q', 'len', 'source', 'state', 'sort'];
 
 function copyToAddForm(r) {
   copiedFrom = r;
@@ -403,13 +402,10 @@ async function loadExpandable() {
 function expandFiltered() {
   const q = $('q').value.trim();
   const qAnswer = gridForm(q);
-  const pattern = regular($('pattern').value.replace(/\s/g, ''));
-  const patternRe = pattern ? new RegExp('^' + pattern.replace(/[^א-ת]/g, '.') + '$') : null;
   const len = Number($('len').value) || 0;
   return (expandClues || []).filter((e) => {
     const grids = e.answers.map(gridForm);
     if (q && !e.clue.includes(q) && !(qAnswer && grids.some((g) => g.includes(qAnswer)))) return false;
-    if (patternRe && !grids.some((g) => patternRe.test(g))) return false;
     if (len && !grids.some((g) => g.length === len)) return false;
     return true;
   });
@@ -589,8 +585,191 @@ async function markDone(e, on) {
   }
 }
 
+// ===== 📥 Wikipedia items waiting for review =====
+// add-wikipedia.py --preview leaves its results in data/wikipedia-preview.tsv;
+// here each is adopted (✔, into the collection, with the clue as edited) or
+// rejected (✖, to the skipped list). Claude's own rejections are listed apart.
+let waiting = null;            // { items, stats } from the helper, or null before loading
+let waitingCategory = '';
+let confirmAll = '';           // 'adopt' | 'reject' after the first click on a "…all" button
+
+async function loadWaiting() {
+  try {
+    waiting = await api({ action: 'waiting' });
+  } catch (e) {
+    waiting = { items: [], stats: [] };
+    setStatus(`לא ניתן לטעון: ${e.message}`, 'error');
+  }
+  render();
+}
+
+function waitingShown() {
+  const q = $('q').value.trim();
+  return waiting.items.filter((x) => (!waitingCategory || x.category === waitingCategory)
+    && (!q || x.title.includes(q) || x.clue.includes(q) || x.definition.includes(q)));
+}
+
+function waitingHeader(shown) {
+  const tr = document.createElement('tr');
+  tr.className = 'waiting-head';
+  const td = document.createElement('td');
+  td.colSpan = 6;
+  // Per category: what can still be picked (add-wikipedia.py --stats)
+  if (waiting.stats.length) {
+    const stats = document.createElement('div');
+    stats.className = 'waiting-stats';
+    stats.textContent = 'לפי קטגוריה — ניתנים לבחירה · כבר באוסף · נדחו · ממתינים · נותרו:';
+    const ul = document.createElement('ul');
+    waiting.stats.forEach((c) => {
+      const li = document.createElement('li');
+      li.textContent = `${c.category}: ${c.eligible} · ${c.collected} · ${c.rejected} · ${c.waiting} · `;
+      const left = document.createElement('b');
+      left.textContent = c.left;
+      li.append(left);
+      ul.append(li);
+    });
+    stats.append(ul);
+    const how = document.createElement('div');
+    how.className = 'waiting-how';
+    const cmd = document.createElement('code');
+    cmd.dir = 'ltr';
+    cmd.textContent = 'python3 tools/add-wikipedia.py --category "…" --count 50 --preview';
+    how.append('להרצה לאזור ההמתנה: ', cmd);
+    stats.append(how);
+    td.append(stats);
+  }
+  const bar = document.createElement('div');
+  bar.className = 'waiting-bar';
+  const select = document.createElement('select');
+  select.append(new Option('כל הקטגוריות', ''));
+  [...new Set(waiting.items.map((x) => x.category))].sort().forEach((c) => select.append(new Option(c, c)));
+  select.value = waitingCategory;
+  select.addEventListener('change', () => { waitingCategory = select.value; confirmAll = ''; render(); });
+  const kept = shown.filter((x) => x.verdict === 'keep');
+  const adoptAll = button(confirmAll === 'adopt' ? `לאשר: לאמץ ${kept.length}?` : `✔ אמץ את כל המוצגים (${kept.length})`,
+    'הוספת כל ההצעות המוצגות לאוסף (לחיצה שנייה מאשרת)', () => allWaiting('adopt', kept));
+  const rejectAll = button(confirmAll === 'reject' ? `לאשר: לדחות ${kept.length}?` : `✖ דחה את כל המוצגים (${kept.length})`,
+    'דחיית כל ההצעות המוצגות (לא יוצעו שוב; לחיצה שנייה מאשרת)', () => allWaiting('reject', kept));
+  adoptAll.disabled = rejectAll.disabled = !kept.length;
+  bar.append(select, adoptAll, rejectAll);
+  td.append(bar);
+  tr.append(td);
+  return tr;
+}
+
+function waitingRow(x) {
+  const tr = document.createElement('tr');
+  tr.className = 'waiting-row';
+  const answer = cell(tr, 'answer', x.title);
+  const link = document.createElement('a');
+  link.href = `https://he.wikipedia.org/wiki/${encodeURIComponent(x.title.replace(/ /g, '_'))}`;
+  link.target = '_blank';
+  link.rel = 'noopener';
+  link.textContent = ' 🔗';
+  link.title = 'הערך בוויקיפדיה';
+  answer.append(link);
+  cell(tr, 'len', String(x.answer.length));
+  const clue = document.createElement('input');
+  clue.className = 'edit-clue';
+  clue.value = x.clue;
+  clue.placeholder = 'הגדרה';
+  clue.addEventListener('keydown', (e) => { if (e.key === 'Enter') adoptWaiting(x, clue.value); });
+  const clueCell = cell(tr, 'clue', clue);
+  const def = document.createElement('div');
+  def.className = 'waiting-def';
+  def.textContent = x.verdict === 'reject' ? `Claude דחה: ${x.reason} · ${x.definition}` : x.definition;
+  clueCell.append(def);
+  const tag = document.createElement('span');
+  tag.className = 'tag wikipedia';
+  tag.textContent = x.category;
+  cell(tr, 'source', tag);
+  cell(tr, 'where', x.date);
+  const actions = cell(tr, 'actions', '');
+  actions.append(button('✔', 'אימוץ: הוספה לאוסף עם ההגדרה (Enter)', () => adoptWaiting(x, clue.value)),
+    button('✖', 'דחייה: לא יוצע שוב', () => rejectWaiting(x)));
+  return tr;
+}
+
+async function adoptWaiting(x, clue) {
+  try {
+    const { row } = await api({ action: 'adopt', answer: x.answer, clue });
+    rows.push(row);
+    waiting.items = waiting.items.filter((y) => y !== x);
+    setStatus(`✔ נוסף: ${row.answer} — ${row.clue}`, 'ok');
+    render();
+  } catch (e) {
+    setStatus(`${x.title}: ${e.message}`, 'error');
+  }
+}
+
+async function rejectWaiting(x) {
+  try {
+    await api({ action: 'reject_waiting', answer: x.answer });
+    waiting.items = waiting.items.filter((y) => y !== x);
+    setStatus(`✖ נדחה: ${x.title}`, 'ok');
+    render();
+  } catch (e) {
+    setStatus(`${x.title}: ${e.message}`, 'error');
+  }
+}
+
+async function allWaiting(what, list) {
+  if (confirmAll !== what) { confirmAll = what; render(); return; }
+  confirmAll = '';
+  let done = 0;
+  const failed = [];
+  for (const x of list) {
+    try {
+      if (what === 'adopt') rows.push((await api({ action: 'adopt', answer: x.answer, clue: x.clue })).row);
+      else await api({ action: 'reject_waiting', answer: x.answer });
+      waiting.items = waiting.items.filter((y) => y !== x);
+      done++;
+    } catch (e) {
+      failed.push(`${x.title} (${e.message})`);
+    }
+  }
+  setStatus(`${what === 'adopt' ? '✔ נוספו' : '✖ נדחו'} ${done}` + (failed.length ? ` · לא הצליחו: ${failed.join(', ')}` : ''),
+    failed.length ? 'error' : 'ok');
+  render();
+}
+
+function renderWaiting() {
+  if (!waiting) { loadWaiting(); return; }
+  const shown = waitingShown();
+  const kept = shown.filter((x) => x.verdict === 'keep');
+  const refused = shown.filter((x) => x.verdict !== 'keep');
+  const out = [waitingHeader(shown), ...kept.map(waitingRow)];
+  if (refused.length) {
+    // Claude's rejections: collapsed, at the end; ✔ adopts with a clue you type
+    const tr = document.createElement('tr');
+    tr.className = 'waiting-refused';
+    const td = document.createElement('td');
+    td.colSpan = 6;
+    const toggle = button(`${showRefused ? '▾' : '▸'} נדחו על ידי Claude (${refused.length})`, 'הצגה או הסתרה', () => {
+      showRefused = !showRefused;
+      render();
+    });
+    td.append(toggle);
+    tr.append(td);
+    out.push(tr);
+    if (showRefused) out.push(...refused.map(waitingRow));
+  }
+  $('rows').replaceChildren(...out);
+  $('more').hidden = true;
+  if (!$('status').textContent || $('status').className === 'info') {
+    setStatus(`${kept.length} הצעות ממתינות` + (refused.length ? `, ${refused.length} נדחו על ידי Claude` : ''), 'info');
+  }
+}
+let showRefused = false;
+
 function render() {
   renderStats();
+  document.body.classList.toggle('waiting-view', $('state').value === 'waiting');
+  if ($('state').value === 'waiting') {
+    document.body.classList.remove('expand-view');
+    renderWaiting();
+    return;
+  }
   if ($('state').value === 'expand') {
     if (!expandClues) { loadExpandable(); return; }
     const list = expandFiltered();
@@ -625,7 +804,7 @@ function setup() {
   new ResizeObserver(fit).observe(document.querySelector('header'));
   new ResizeObserver(fit).observe($('controls'));
   for (let n = 2; n <= 12; n++) $('len').append(new Option(String(n), String(n)));
-  ['q', 'pattern'].forEach((id) => $(id).addEventListener('input', () => { shown = PAGE; setStatus(''); render(); }));
+  ['q'].forEach((id) => $(id).addEventListener('input', () => { shown = PAGE; setStatus(''); render(); }));
   ['len', 'source', 'state', 'sort'].forEach((id) => $(id).addEventListener('change', () => { shown = PAGE; setStatus(''); render(); }));
   $('back').addEventListener('click', goBack);
   $('more').addEventListener('click', () => { shown += PAGE; render(); });
@@ -642,7 +821,7 @@ function setup() {
       const newClue = copiedFrom && added[0].clue !== copiedFrom.clue;
       const answer = added.find((x) => gridForm(x.answer) === gridForm(copiedFrom?.answer || ''))?.answer || added[0].answer;
       $('q').value = newClue ? answer : added[0].clue;
-      ['pattern', 'len', 'source', 'state'].forEach((id) => { $(id).value = ''; });   // nothing hides the new pairs
+      ['len', 'source', 'state'].forEach((id) => { $(id).value = ''; });   // nothing hides the new pairs
       copiedFrom = null;
       render();
       setStatus(`נוסף: ${added.map((x) => x.answer).join(', ')} — ${added[0].clue}`

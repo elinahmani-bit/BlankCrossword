@@ -43,6 +43,7 @@ from generator import hints as gen_hints
 from generator import fill as gen_fill
 from generator import review as gen_review
 from generator import wikidata as gen_wikidata
+from generator import wikipedia as gen_wikipedia
 
 HOST = '127.0.0.1'
 PORT = int(os.environ.get('HINT_PORT', '8765'))
@@ -483,6 +484,19 @@ class Handler(BaseHTTPRequestHandler):
                            for r in C.read(C.PATH)):
                     raise C.EditError('הצמד לא נמצא באוסף')
                 gen_hints.save(text['answer'], text['clue'], req.get('nudge', ''), req.get('hint', ''))
+                result = {}
+            # 📥 Wikipedia items waiting for review (add-wikipedia.py --preview)
+            elif action == 'waiting':
+                rows = C.read(C.PATH)
+                stats = []
+                if os.path.exists(gen_wikipedia.SOURCE):
+                    stats = gen_wikipedia.stats(gen_wikipedia.cached_source(), rows, gen_wikipedia.read_freq())
+                self._send(200, {'items': list(gen_wikipedia.read_preview().values()), 'stats': stats}, origin)
+                return
+            elif action == 'adopt':
+                result = {'row': gen_wikipedia.adopt(text['answer'], text['clue'])}
+            elif action == 'reject_waiting':
+                gen_wikipedia.reject_waiting(text['answer'])
                 result = {}
             # 🧩 Expanding the collection (the filter in collection.html)
             elif action == 'expandable':
