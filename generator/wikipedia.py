@@ -214,9 +214,70 @@ def sitelinks(titles, timeout=30):
     return found
 
 
-def fetch_fame(titles, path=None, log=print):
-    """Look up the titles not in the cache yet (50 per request, 2 seconds
-    between), appending to it as it goes. Returns the whole cache."""
+QLEVER = 'https://qlever.dev/api/wikidata'
+QLEVER_FAME = """PREFIX schema: <http://schema.org/> PREFIX wikibase: <http://wikiba.se/ontology#>
+SELECT ?title (COUNT(DISTINCT ?site) AS ?n) WHERE {
+  ?he schema:about ?item ; schema:isPartOf <https://he.wikipedia.org/> ; schema:name ?title .
+  ?other schema:about ?item ; schema:isPartOf ?site .
+  ?site wikibase:wikiGroup "wikipedia" .
+  FILTER(?site != <https://ceb.wikipedia.org/> && ?site != <https://war.wikipedia.org/>)
+} GROUP BY ?title"""
+
+
+def all_sitelinks(timeout=900, log=print):
+    """{title: sitelinks} for every Hebrew Wikipedia article, in one QLever
+    query (about 2 minutes, ~550k titles; the same counts as sitelinks()).
+    Looked up at call time, so tests can replace it."""
+    data = urllib.parse.urlencode({'query': QLEVER_FAME}).encode()
+    req = urllib.request.Request(QLEVER, data=data, method='POST', headers={
+        'User-Agent': USER_AGENT, 'Accept': 'application/sparql-results+json'})
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                bindings = json.load(resp)['results']['bindings']
+            return {b['title']['value']: int(b['n']['value']) for b in bindings}
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 503) or attempt == 3:
+                raise
+            wait = int(e.headers.get('Retry-After') or 0) or 60 * (attempt + 1)
+            log(f'  QLever asks to wait; waiting {wait} s...')
+            time.sleep(wait)
+
+
+def write_fame(fame, path=None):
+    path = path or FAME
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        f.writelines(f'{t}\t{n}\n' for t, n in fame.items())
+    os.replace(tmp, path)
+
+
+def fetch_fame(titles, path=None, log=print, refresh=False):
+    """The fame cache, completed for the titles: when some are missing (or
+    refresh), one QLever query fetches every Hebrew article's sitelinks and
+    replaces the cache; a title it doesn't know (no Wikidata item) gets 0.
+    If QLever fails, the missing titles are looked up 50 at a time instead."""
+    path = path or FAME
+    fame = read_fame(path)
+    todo = {t for t in titles if t not in fame}
+    if not todo and not refresh:
+        return fame
+    log(f'fetching the fame of all Hebrew Wikipedia articles from QLever (one query, about 2 minutes)...')
+    try:
+        fresh = all_sitelinks(log=log)
+    except (OSError, ValueError, KeyError) as e:
+        log(f'  QLever failed ({e}); looking up the {len(todo)} missing titles on Wikidata instead')
+        return fetch_fame_slowly(todo, path, log)
+    fame = {**fame, **fresh, **{t: 0 for t in todo if t not in fresh}}
+    write_fame(fame, path)
+    log(f'  {len(fresh)} articles; saved in {path}')
+    return fame
+
+
+def fetch_fame_slowly(titles, path=None, log=print):
+    """The fallback: look up the titles not in the cache yet on Wikidata's API
+    (50 per request, 2 seconds between; it rate-limits), appending to the
+    cache as it goes. Returns the whole cache."""
     path = path or FAME
     fame = read_fame(path)
     todo = sorted({t for t in titles if t not in fame})

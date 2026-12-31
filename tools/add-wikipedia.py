@@ -10,8 +10,8 @@ in 📚 (מצב → 📥 ממתינים מוויקיפדיה): adopt or reject e
 already in the collection, rejected, waiting, and left.
 
 Picks the best known single words (3-7 letters) of the category that were
-never picked before (by the article's sitelinks on Wikidata, looked up once
-and cached in data/wikipedia-fame.tsv; --rank freq: by the subtitle
+never picked before (by the article's sitelinks on Wikidata, fetched for all
+articles at once from QLever and cached in data/wikipedia-fame.tsv; --rank freq: by the subtitle
 frequency list, as before), asks Claude (one call per 50) to shorten each Wikipedia
 definition into a crossword clue or reject the entry, then appends accepted
 entries to data/collection.tsv (source 'wikipedia') and rejected ones to
@@ -34,9 +34,9 @@ from generator import wikipedia as W  # noqa: E402
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    parser.add_argument('--count', type=int, default=200)
-    parser.add_argument('--category', default=W.CATEGORY)
-    parser.add_argument('--batch', type=int, default=50)
+    parser.add_argument('--count', type=int, default=200, help='number of entries to add (default 200)')
+    parser.add_argument('--category', default=W.CATEGORY, help=f'Wikipedia category (default: {W.CATEGORY})')
+    parser.add_argument('--batch', type=int, default=50, help='batch size (default 50)')
     parser.add_argument('--model', default=claude_cli.MODEL)
     parser.add_argument('--dry-run', action='store_true', help='show the selection only; no Claude calls, nothing written')
     parser.add_argument('--preview', action='store_true', help='write to the waiting area (reviewed in 📚), not the collection')
@@ -44,6 +44,7 @@ def main():
                         help='fame: by the article\'s sitelinks on Wikidata (default); freq: only words in the subtitle frequency list')
     parser.add_argument('--max-len', type=int, default=W.MAX_LEN, help=f'longest answer, in letters (default {W.MAX_LEN})')
     parser.add_argument('--words', type=int, default=1, help='titles of up to this many words (default 1; "ים המלח" is 2)')
+    parser.add_argument('--refresh-fame', action='store_true', help='fetch every article\'s fame again (QLever, ~2 minutes)')
     parser.add_argument('--stats', action='store_true', help='per category: eligible, collected, rejected, waiting, left')
     args = parser.parse_args()
 
@@ -69,7 +70,7 @@ def main():
     if args.rank == 'fame':
         # Look up the fame of the category's entries not looked up before (free, cached in data/wikipedia-fame.tsv)
         titles = [e['title'] for e in W.candidates(source, exclude, category, args.max_len, args.words).values()]
-        fame = W.fetch_fame(titles)
+        fame = W.fetch_fame(titles, refresh=args.refresh_fame)
     entries = W.select(source, args.count, W.read_freq(), exclude, category, args.rank, fame, args.max_len, args.words)
     by_len = collections.Counter(len(e['answer']) for e in entries)
     print(f'selected {len(entries)} entries from "{args.category}" by {args.rank} '

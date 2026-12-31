@@ -67,17 +67,28 @@ class TestSelect(unittest.TestCase):
         self.assertEqual(found(words=3, max_len=11), ['אנציקלופדיה', 'ים המלח', 'ירושלים', 'תל אביב יפו'])
 
     def test_fetch_fame_caches(self):
-        asked, real = [], W.sitelinks
-        W.sitelinks = lambda titles: asked.append(list(titles)) or {t: len(t) for t in titles}
+        calls, real = [], (W.all_sitelinks, W.sitelinks)
+        W.all_sitelinks = lambda log=None: calls.append('qlever') or {'שלום': 120, 'ספר': 80, 'קאסל': 107}
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 path = os.path.join(tmp, 'fame.tsv')
-                self.assertEqual(W.fetch_fame(['שלום', 'ספר'], path, log=lambda *a: None), {'שלום': 4, 'ספר': 3})
-                W.fetch_fame(['שלום', 'ספר', 'מראה'], path, log=lambda *a: None)
-                self.assertEqual(asked, [['ספר', 'שלום'], ['מראה']])              # only the new one the 2nd time
-                self.assertEqual(W.read_fame(path), {'שלום': 4, 'ספר': 3, 'מראה': 4})
+                quiet = lambda *a: None  # noqa: E731
+                # One query fills the cache; a title it doesn't know gets 0
+                self.assertEqual(W.fetch_fame(['שלום', 'לא ידוע'], path, quiet)['לא ידוע'], 0)
+                self.assertEqual(W.read_fame(path), {'שלום': 120, 'ספר': 80, 'קאסל': 107, 'לא ידוע': 0})
+                W.fetch_fame(['ספר', 'לא ידוע'], path, quiet)                     # all cached: no query
+                self.assertEqual(calls, ['qlever'])
+                W.fetch_fame(['ספר'], path, quiet, refresh=True)
+                self.assertEqual(calls, ['qlever', 'qlever'])
+                # QLever down: the missing titles are looked up 50 at a time
+                def down(log=None):
+                    raise OSError('down')
+                W.all_sitelinks = down
+                W.sitelinks = lambda titles: {t: 5 for t in titles}
+                self.assertEqual(W.fetch_fame(['חדש'], path, quiet)['חדש'], 5)
+                self.assertEqual(W.read_fame(path)['חדש'], 5)
         finally:
-            W.sitelinks = real
+            W.all_sitelinks, W.sitelinks = real
 
 
 class TestShorten(unittest.TestCase):
