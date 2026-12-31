@@ -62,15 +62,23 @@ async function load() {
   }
 }
 
+// The two fields filter the list as you type: the answer field by answer (any
+// of its comma-separated parts, by letters), the clue field by clue text
+function fieldFilter() {
+  const parts = $('new-answer').value.split(',').map(gridForm).filter(Boolean);
+  return { parts, clue: $('new-clue').value.trim().replace(/\s+/g, ' ') };
+}
+const answerMatches = (parts, written) => !parts.length || parts.some((p) => gridForm(written).includes(p));
+
 function filtered() {
-  const q = $('q').value.trim();
-  const qAnswer = gridForm(q);
+  const { parts, clue: clueText } = fieldFilter();
   const len = Number($('len').value) || 0;
   const source = $('source').value;
   const state = $('state').value;
   const list = rows.filter((r) => {
     const g = gridForm(r.answer);
-    if (q && !r.clue.includes(q) && !(qAnswer && g.includes(qAnswer))) return false;
+    if (clueText && !r.clue.includes(clueText)) return false;
+    if (!answerMatches(parts, r.answer)) return false;
     if (len && g.length !== len) return false;
     if (source && r.source !== source) return false;
     if (state === 'in' && offState(r.answer)) return false;
@@ -170,7 +178,7 @@ function rowView(r) {
 // form, to add more answers to the clue (or the same answers to a new clue)
 let copiedFrom = null;   // the row last copied to the add form
 let backTo = null;       // the list as it was then: { row, filters, shown, scroll }
-const FILTERS = ['q', 'len', 'source', 'state', 'sort'];
+const FILTERS = ['new-answer', 'new-clue', 'len', 'source', 'state', 'sort'];
 
 function copyToAddForm(r) {
   copiedFrom = r;
@@ -184,8 +192,10 @@ function copyToAddForm(r) {
   const input = $('new-answer');
   input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
-  setStatus(answers.length > 1 ? `הועתקו ${answers.length} תשובות להגדרה; הוסיפו תשובה אחרי הפסיק, או שנו את ההגדרה`
-    : 'הועתק לטופס; הוסיפו תשובה אחרי הפסיק, או שנו את ההגדרה', 'info');
+  shown = PAGE;
+  render();
+  setStatus(answers.length > 1 ? `הועתקו ${answers.length} תשובות להגדרה; הוסיפו תשובה אחרי הפסיק, או שנו את ההגדרה (↩ חוזר לשורה)`
+    : 'הועתק לשדות; הוסיפו תשובה אחרי הפסיק, או שנו את ההגדרה (↩ חוזר לשורה)', 'info');
 }
 
 // ↩: the list as it was when the row was double-clicked, scrolled to that row
@@ -210,7 +220,7 @@ function goBack() {
 // The page's state (filters, the add form, how much is shown and the scroll)
 // is kept for the tab, so going to 🧭 and back finds it as it was
 const STATE_KEY = 'collection-state';
-const KEPT = [...FILTERS, 'new-answer', 'new-clue'];
+const KEPT = FILTERS;
 
 function saveState() {
   try {
@@ -400,12 +410,12 @@ async function loadExpandable() {
 }
 
 function expandFiltered() {
-  const q = $('q').value.trim();
-  const qAnswer = gridForm(q);
+  const { parts, clue: clueText } = fieldFilter();
   const len = Number($('len').value) || 0;
   return (expandClues || []).filter((e) => {
     const grids = e.answers.map(gridForm);
-    if (q && !e.clue.includes(q) && !(qAnswer && grids.some((g) => g.includes(qAnswer)))) return false;
+    if (clueText && !e.clue.includes(clueText)) return false;
+    if (parts.length && !e.answers.some((a) => answerMatches(parts, a))) return false;
     if (len && !grids.some((g) => g.length === len)) return false;
     return true;
   });
@@ -604,9 +614,10 @@ async function loadWaiting() {
 }
 
 function waitingShown() {
-  const q = $('q').value.trim();
+  const { parts, clue: clueText } = fieldFilter();
   return waiting.items.filter((x) => (!waitingCategory || x.category === waitingCategory)
-    && (!q || x.title.includes(q) || x.clue.includes(q) || x.definition.includes(q)));
+    && answerMatches(parts, x.title)
+    && (!clueText || x.clue.includes(clueText) || x.definition.includes(clueText)));
 }
 
 function waitingHeader(shown) {
@@ -804,23 +815,38 @@ function setup() {
   new ResizeObserver(fit).observe(document.querySelector('header'));
   new ResizeObserver(fit).observe($('controls'));
   for (let n = 2; n <= 12; n++) $('len').append(new Option(String(n), String(n)));
-  ['q'].forEach((id) => $(id).addEventListener('input', () => { shown = PAGE; setStatus(''); render(); }));
+  ['new-answer', 'new-clue'].forEach((id) => $(id).addEventListener('input', () => { shown = PAGE; setStatus(''); render(); }));
+  $('clear').addEventListener('click', () => {
+    $('new-answer').value = '';
+    $('new-clue').value = '';
+    copiedFrom = null;
+    shown = PAGE;
+    setStatus('');
+    render();
+    $('new-answer').focus();
+  });
+  $('legend-btn').addEventListener('click', () => {
+    const open = $('legend').hidden;
+    $('legend').hidden = !open;
+    $('legend-btn').setAttribute('aria-expanded', String(open));
+  });
   ['len', 'source', 'state', 'sort'].forEach((id) => $(id).addEventListener('change', () => { shown = PAGE; setStatus(''); render(); }));
   $('back').addEventListener('click', goBack);
   $('more').addEventListener('click', () => { shown += PAGE; render(); });
   window.addEventListener('pagehide', saveState);
   $('add-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    // Enter while searching (a field empty) doesn't add
+    if (!$('new-answer').value.replace(/[,\s]/g, '') || !$('new-clue').value.trim()) {
+      setStatus('להוספה: תשובה וגם הגדרה', 'info');
+      return;
+    }
     try {
       const { rows: added, existing } = await api({ action: 'add', answer: $('new-answer').value, clue: $('new-clue').value });
       rows.push(...added);
+      // The list then shows the clue with all its answers (the clue stays in its field)
       $('new-answer').value = '';
-      $('new-clue').value = '';
-      // Show the clue with all its answers; but a copied row given a new clue:
-      // its answer, with all its clues
-      const newClue = copiedFrom && added[0].clue !== copiedFrom.clue;
-      const answer = added.find((x) => gridForm(x.answer) === gridForm(copiedFrom?.answer || ''))?.answer || added[0].answer;
-      $('q').value = newClue ? answer : added[0].clue;
+      $('new-clue').value = added[0].clue;
       ['len', 'source', 'state'].forEach((id) => { $(id).value = ''; });   // nothing hides the new pairs
       copiedFrom = null;
       render();

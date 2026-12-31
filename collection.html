@@ -22,9 +22,11 @@
     label { display: flex; align-items: center; gap: 6px; color: var(--muted); }
     input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--text); }
     input:focus, select:focus { outline: 2px solid #bfd3fb; border-color: var(--blue); }
-    #q { width: 220px; }
     #add-form label.grow { flex: 1 1 280px; } #add-form label.grow input { flex: 1; min-width: 0; }
     #add-form .hint { width: 100%; }
+    .filter-row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; width: 100%; }
+    #legend-btn { margin-inline-start: auto; }
+    #legend[hidden] { display: none; }
     tbody tr { cursor: default; }
     button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 5px 10px; }
     button:hover { background: #eef2f7; }
@@ -105,17 +107,13 @@
   <main>
     <div id="controls">
     <form class="panel" id="add-form" autocomplete="off">
-      <h2>הוספה</h2>
-      <label class="grow">תשובות <input id="new-answer" placeholder="כפי שנכתבות, מופרדות בפסיק: גאז, ראפ" title="כפי שהתשובה נכתבת: אותיות סופיות, ובמקום הצורך רווח, מקף, גרש או גרשיים (ג'מייקה, צה&quot;ל). כמה תשובות לאותה הגדרה: מפרידים בפסיק"></label>
-      <label class="grow">הגדרה <input id="new-clue" placeholder="ההגדרה, כמו בעיתון"></label>
-      <button type="submit" class="primary">➕ הוסף</button>
+      <h2>חיפוש והוספה</h2>
+      <label class="grow">תשובה <input id="new-answer" type="search" placeholder="חיפוש בתשובות, או תשובות להוספה (מופרדות בפסיק)" title="מסנן את הרשימה לפי התשובה בזמן ההקלדה. להוספה: כפי שהתשובה נכתבת (אותיות סופיות, ובמקום הצורך רווח, מקף, גרש או גרשיים: ג'מייקה, צה&quot;ל); כמה תשובות לאותה הגדרה: מפרידים בפסיק"></label>
+      <label class="grow">הגדרה <input id="new-clue" type="search" placeholder="חיפוש בהגדרות, או ההגדרה להוספה" title="מסנן את הרשימה לפי ההגדרה בזמן ההקלדה. להוספה: ההגדרה, כמו בעיתון"></label>
+      <button type="submit" class="primary" title="הוספת התשובות שבשדה עם ההגדרה שבשדה (Enter)">➕ הוסף</button>
+      <button type="button" id="clear" title="ניקוי שני השדות: הרשימה כולה">✖ ניקוי</button>
       <button type="button" id="back" hidden title="חזרה לרשימה כפי שהייתה, לשורה שעליה לחצתם פעמיים">↩ חזרה לשורה</button>
-      <span class="hint">כמה תשובות לאותה הגדרה: מפרידים בפסיק · לחיצה כפולה על שורה בטבלה מעתיקה אותה לכאן, ואז מוסיפים תשובות או משנים את ההגדרה; ↩ מחזיר לשורה</span>
-    </form>
-
-    <div class="panel" id="filters">
-      <h2>חיפוש וסינון</h2>
-      <label>חיפוש <input id="q" type="search" placeholder="בתשובה או בהגדרה"></label>
+      <div class="filter-row">
       <label>אורך <select id="len"><option value="">הכול</option></select></label>
       <label>מקור <select id="source">
         <option value="">הכול</option>
@@ -139,8 +137,10 @@
         <option value="length">לפי אורך</option>
         <option value="source">לפי מקור</option>
       </select></label>
-      <span class="hint">✏️ עריכה, גם של הרמזים המוכנים (Enter שומר, Esc מבטל) · 💡 רמזים מוכנים (ריחוף מציג) · 🗑 מחיקה (לחיצה שנייה מאשרת) · 🚫 לא להשתמש בתשובה · ↩ החזרה למועמדים מוויקינתונים · הצעת כתיב: ✔ מחילה, ✖ דוחה · 📥 ממתינים: ✔ אימוץ (Enter), ✖ דחייה · 🧩 להרחבה: 🔎 עוד תשובות, ✔ סיימתי (נבדקה), ↩ ביטול הסימון</span>
-    </div>
+        <button type="button" id="legend-btn" aria-expanded="false" aria-controls="legend" title="מקרא הכפתורים">❔</button>
+      </div>
+      <div id="legend" class="hint" hidden>השדות מסננים את הרשימה בזמן ההקלדה; ➕ מוסיף את מה שבהם · לחיצה כפולה על שורה מעתיקה אותה לשדות (ואז מוסיפים תשובה אחרי הפסיק או משנים את ההגדרה); ↩ מחזיר לשורה · ✏️ עריכה, גם של הרמזים המוכנים (Enter שומר, Esc מבטל) · 💡 רמזים מוכנים (ריחוף מציג) · 🗑 מחיקה (לחיצה שנייה מאשרת) · 🚫 לא להשתמש בתשובה · ↩ החזרה למועמדים מוויקינתונים · הצעת כתיב: ✔ מחילה, ✖ דוחה · 📥 ממתינים: ✔ אימוץ (Enter), ✖ דחייה · 🧩 להרחבה: 🔎 עוד תשובות, ✔ סיימתי (נבדקה), ↩ ביטול הסימון</div>
+    </form>
 
     <div id="status" role="status" aria-live="polite"></div>
     </div>
@@ -150,6 +150,6 @@
     </table>
     <button id="more" hidden>הצג עוד</button>
   </main>
-  <script src="collection.js?v=9427fadb"></script>
+  <script src="collection.js?v=e265b117"></script>
 </body>
 </html>
