@@ -6,7 +6,8 @@
 
 const API = location.protocol === 'http:' && location.port && location.port !== '8000'
   ? '/collection' : 'http://127.0.0.1:8765/collection';
-const NAMES = { hints: '💡 רמזים מוכנים', review: '🔤 הצעות כתיב', wikipedia: '📥 ויקיפדיה (מ־📚)' };
+const NAMES = { hints: '💡 רמזים מוכנים', review: '🔤 הצעות כתיב', wikidata: '🧭 מועמדים מוויקינתונים',
+  wikipedia: '📥 ויקיפדיה (מ־📚)' };
 const KEY = 'tools-form';
 
 const $ = (id) => document.getElementById(id);
@@ -23,12 +24,33 @@ async function api(body) {
   return data;
 }
 
+// 🧭 one checkbox per category (with its current count); none ticked, or "all": every category
+function wikidataChecks(cats) {
+  const box = $('wikidata-categories');
+  const ticked = new Set([...box.querySelectorAll('input:checked')].map((x) => x.value));
+  box.replaceChildren(...cats.map((c) => {
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.value = c.category;
+    box.checked = ticked.has(c.category);
+    box.disabled = status === 'running';
+    box.addEventListener('change', () => { $('wikidata-all').checked = !$('wikidata-categories').querySelector('input:checked'); });
+    const n = document.createElement('span');
+    n.className = 'n';
+    n.textContent = `(${c.count.toLocaleString('he')})`;
+    label.append(box, ` ${c.category} `, n);
+    return label;
+  }));
+}
+
 // What each tool would work on
 async function loadCounts() {
   try {
     const c = await api({ action: 'tools' });
     $('hints-pending').textContent = `${c.hints_pending.toLocaleString('he')} מתוך ${c.pairs.toLocaleString('he')} זוגות עדיין בלי רמזים`;
     $('review-current').textContent = `${c.suggestions.toLocaleString('he')} הצעות ממתינות כעת בעורך`;
+    wikidataChecks(c.wikidata);
     $('stats').textContent = '';
   } catch (e) {
     $('stats').textContent = `⚠️ ${e.message} (העוזר המקומי פועל? ./startHint.sh)`;
@@ -41,6 +63,7 @@ function summary(p) {
   if (p.tool === 'hints' && (w = m.match(/written (\d+), failed (\d+), cost \$([\d.]+)/)))
     return `נכתבו ${w[1]}, נכשלו ${w[2]} · $${w[3]}`;
   if (p.tool === 'review' && (w = m.match(/suggestions (\d+)/))) return `${w[1]} הצעות כתיב (ב־📚: מצב → הצעות כתיב)`;
+  if (p.tool === 'wikidata' && (w = m.match(/candidates (\d+), new (\d+)/))) return `${Number(w[1]).toLocaleString('he')} מועמדים (${Number(w[2]).toLocaleString('he')} מהקטגוריות שהורדו) · בדף 🧭`;
   if (p.tool === 'wikipedia' && (w = m.match(/suggested (\d+), rejected (\d+)/))) return `${w[1]} הצעות, ${w[2]} נדחו`;
   return '';
 }
@@ -94,6 +117,9 @@ async function runOrStop(tool) {
       body = { ...body, count, model: $('hints-model').value, random: $('hints-random').checked, redo: $('hints-redo').checked };
       sessionStorage.setItem(KEY, JSON.stringify({ count, model: body.model, random: body.random, redo: body.redo }));
     }
+    if (tool === 'wikidata') {
+      body.only = [...$('wikidata-categories').querySelectorAll('input:checked')].map((x) => x.value);
+    }
     $('log').textContent = '';
     seen = 0;
     show(await api(body));
@@ -117,6 +143,10 @@ function setup() {
     runOrStop(f.dataset.tool);
   }));
   $('log-close').addEventListener('click', () => { $('output').hidden = true; });
+  $('wikidata-all').addEventListener('change', () => {
+    if ($('wikidata-all').checked) $('wikidata-categories').querySelectorAll('input').forEach((x) => { x.checked = false; });
+    else $('wikidata-all').checked = true;   // ticked by choosing categories; unticking alone means nothing
+  });
   loadCounts();
   // A run already going (or the last one): pick it up
   api({ action: 'progress', since: 0 }).then((p) => {

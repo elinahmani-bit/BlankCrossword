@@ -23,6 +23,7 @@ request (at most a seed), or one Hebrew word to add to tools/unwanted-words
 (👎), never a free-form prompt; Claude runs with no tools
 and no saved session.
 """
+import collections
 import json
 import os
 import random
@@ -189,6 +190,19 @@ def ask_claude(clue, pattern, anchor, lengths):
 WIKI_TOOL = os.path.join(APP_DIR, 'tools', 'add-wikipedia.py')
 HINTS_TOOL = os.path.join(APP_DIR, 'tools', 'write-hints.py')
 REVIEW_TOOL = os.path.join(APP_DIR, 'tools', 'review-answers.py')
+WIKIDATA_TOOL = os.path.join(APP_DIR, 'tools', 'wikidata-download.py')      # what ▶ runs (tests swap it)
+WIKIDATA_SCRIPT = os.path.join(APP_DIR, 'tools', 'wikidata-download.py')    # where its categories are listed
+
+
+def wikidata_categories():
+    """The download's categories, in its order (its CATEGORIES list, read from the script)."""
+    import ast
+    with open(WIKIDATA_SCRIPT, encoding='utf-8') as f:
+        tree = ast.parse(f.read())
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(getattr(t, 'id', '') == 'CATEGORIES' for t in node.targets):
+            return [ast.literal_eval(item.elts[0]) for item in node.value.elts]
+    return []
 RUN_LIMITS = {'count': (1, 200), 'max_len': (7, 12), 'words': (1, 3)}
 HINT_MODELS = ('sonnet', 'opus', 'haiku')
 
@@ -618,13 +632,26 @@ class Handler(BaseHTTPRequestHandler):
             elif action == 'run' and req.get('tool') == 'review':                   # 🛠 review-answers
                 _tool_run.start_tool('review', [REVIEW_TOOL], '▶ הצעות כתיב', {})
                 result = _tool_run.progress()
+            elif action == 'run' and req.get('tool') == 'wikidata':                 # 🛠 wikidata-download
+                only = req.get('only', [])
+                names = wikidata_categories()
+                if not isinstance(only, list) or not all(isinstance(x, str) and x in names for x in only):
+                    raise C.EditError('קטגוריה לא מוכרת')
+                only = [n for n in names if n in only]          # the script's order, once each
+                args = [WIKIDATA_TOOL] + (['--only', ','.join(only)] if only else [])
+                _tool_run.start_tool('wikidata', args, '▶ מועמדים מוויקינתונים · ' + (', '.join(only) if only else 'כל הקטגוריות'),
+                                     {'only': only})
+                result = _tool_run.progress()
             elif action == 'run':
                 raise C.EditError('כלי לא מוכר')
             elif action == 'tools':        # 🛠 the tools page: what each tool would work on
                 rows = C.read(C.PATH)
                 pending = len(gen_hints.pending(rows, gen_hints.read()))
+                have = collections.Counter(r['category'] for r in gen_wikidata.read_candidates())
                 self._send(200, {'hints_pending': pending, 'pairs': len(rows),
-                                 'suggestions': len(gen_review.current(rows))}, origin)
+                                 'suggestions': len(gen_review.current(rows)),
+                                 'wikidata': [{'category': n, 'count': have.get(n, 0)} for n in wikidata_categories()]},
+                           origin)
                 return
             elif action == 'progress':
                 since = req.get('since', 0)

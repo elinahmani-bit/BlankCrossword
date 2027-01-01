@@ -222,8 +222,8 @@ class TestServer(unittest.TestCase):
                 self.assertEqual((p['status'], p['summary']), ('stopped', 'result: suggested 0, rejected 0, stopped'))
 
                 # 🛠 the tools page: write-hints and review-answers, through the same runner
-                saved_tools = (server.HINTS_TOOL, server.REVIEW_TOOL)
-                server.HINTS_TOOL = server.REVIEW_TOOL = server.WIKI_TOOL
+                saved_tools = (server.HINTS_TOOL, server.REVIEW_TOOL, server.WIKIDATA_TOOL)
+                server.HINTS_TOOL = server.REVIEW_TOOL = server.WIKIDATA_TOOL = server.WIKI_TOOL
                 try:
                     hints = {'action': 'run', 'tool': 'hints', 'count': 2, 'model': 'sonnet', 'random': True, 'redo': False}
                     for bad in ({'model': 'gpt'}, {'count': 0}, {'count': '2'}, {'random': 'yes'}):
@@ -236,9 +236,18 @@ class TestServer(unittest.TestCase):
                     self.post('/collection', {'action': 'run', 'tool': 'review', 'count': 1})   # its options are ignored
                     p = wait_end()
                     self.assertEqual((p['tool'], p['status']), ('review', 'error'))      # the fake needs --count: fails
-                    self.assertEqual(self.post('/collection', {'action': 'tools'})[0], 200)
+                    status, tools = self.post('/collection', {'action': 'tools'})
+                    self.assertEqual(status, 200)
+                    self.assertEqual(tools['wikidata'][0]['category'], 'מדינות')
+                    wd = {'action': 'run', 'tool': 'wikidata'}
+                    for bad in (['x'], 'ערים', [1]):
+                        self.assertEqual(self.post('/collection', {**wd, 'only': bad})[0], 409, bad)
+                    self.post('/collection', {**wd, 'only': ['הרים', 'ערים', 'הרים']})
+                    p = wait_end()
+                    self.assertEqual(p['tool'], 'wikidata')
+                    self.assertEqual(p['options'], {'only': ['ערים', 'הרים']})          # the script's order, once each
                 finally:
-                    server.HINTS_TOOL, server.REVIEW_TOOL = saved_tools
+                    server.HINTS_TOOL, server.REVIEW_TOOL, server.WIKIDATA_TOOL = saved_tools
             finally:
                 server.WIKI_TOOL, W.SOURCE = saved
 

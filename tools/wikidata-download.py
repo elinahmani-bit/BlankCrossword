@@ -321,7 +321,13 @@ def main():
         pending = [r for r in previous if r['category'] not in done and (not only or r['category'] in only)]
         WD.write_candidates(pending + old + rows)
     print(f'wrote {len(old) + len(rows)} candidates to {os.path.relpath(WD.CANDIDATES, ROOT)}')
+    print(f'result: candidates {len(old) + len(rows)}, new {len(rows)}')
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print('\nstopped; the categories done so far are saved', flush=True)
+        print('result: stopped', flush=True)
+        sys.exit(130)

@@ -32,6 +32,9 @@
     .count { color: var(--text) !important; }
     .hint { color: var(--muted); font-size: 14px; }
     .hint.ok { color: var(--green); } .hint.error { color: var(--red); }
+    .checks { width: 100%; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+    .checks label { font-size: 14px; color: var(--text); }
+    .checks .n { color: var(--muted); font-size: 12px; }
     #output { position: relative; }
     #output[hidden] { display: none; }
     #output-title { color: var(--muted); font-size: 13px; margin-bottom: 4px; }
@@ -65,6 +68,15 @@
       <p>בדרך כלל כמה שניות; בפעם הראשונה, או כשיש צירופים חדשים לספור, כמה דקות.</p>
     </form>
 
+    <form class="panel tool" data-tool="wikidata" autocomplete="off">
+      <h2>🧭 מועמדים מוויקינתונים</h2>
+      <p>מוריד מוויקינתונים את הפריטים לכל קטגוריה, הידועים ביותר קודם, לדף 🧭 מועמדים. בלי Claude ובלי עלות; כל הקטגוריות כ־10 דקות. ההחלטות שכבר קיבלת ב־🧭 נשמרות. בסוגריים: כמה מועמדים יש כעת.</p>
+      <div id="wikidata-categories" class="checks"></div>
+      <label><input id="wikidata-all" type="checkbox" checked> כל הקטגוריות</label>
+      <button type="submit" class="run primary" data-tool="wikidata">▶ הרץ</button>
+      <p>נשמר אחרי כל קטגוריה, כך שעצירה שומרת את מה שהסתיים; קטגוריות שלא נבחרו נשארות כפי שהן.</p>
+    </form>
+
     <div class="panel">
       <h2>פלט</h2>
       <span id="summary" class="hint">הרצה אחת בכל פעם (כולל ▶ ב־📚 ← ממתינים מוויקיפדיה).</span>
@@ -75,6 +87,6 @@
       </div>
     </div>
   </main>
-  <script src="tools.js?v=203c0ed5"></script>
+  <script src="tools.js?v=01fa48c4"></script>
 </body>
 </html>
