@@ -58,7 +58,7 @@ async function load() {
   } catch (e) {
     $('stats').textContent = '';
     setStatus(`לא ניתן לטעון את האוסף: ${e.message}. ` +
-      'ודאו שהעוזר המקומי פועל (./startHint.sh) ופתחו את הדף בכתובת http://127.0.0.1:8765/collection.html', 'error');
+      'ודאו שהעוזר המקומי פועל (helper/startHint.sh) ופתחו את הדף בכתובת http://127.0.0.1:8765/manage/', 'error');
   }
 }
 

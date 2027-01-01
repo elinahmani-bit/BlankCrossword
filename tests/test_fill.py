@@ -7,7 +7,7 @@ import sys
 import time
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'helper'))
 from generator import fill as F  # noqa: E402
 from generator import collection as C  # noqa: E402
 from generator import pattern as P  # noqa: E402

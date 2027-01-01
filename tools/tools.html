@@ -47,7 +47,7 @@
   <header>
     <h1>🛠 כלים</h1>
     <span id="stats"></span>
-    <nav><a href="collection.html">📚 האוסף</a><a href="index.html">→ חזרה לתשבץ</a></nav>
+    <nav><a href="../manage/collection.html">📚 האוסף</a><a href="../puzzle/">→ לתשבץ</a></nav>
   </header>
   <main>
     <form class="panel tool" data-tool="hints" autocomplete="off">
@@ -70,7 +70,7 @@
 
     <form class="panel tool" data-tool="wikipedia" autocomplete="off">
       <h2>📥 ערכים מוויקיפדיה (לאזור ההמתנה)</h2>
-      <p>בוחר ערכים ידועים מהקטגוריה, ו־Claude כותב להם הגדרות (לפי <code>docs/prompts/wikipedia.md</code>) או דוחה אותם. התוצאות ממתינות לסקירה ב־<a href="collection.html#waiting">📚 ← 📥 ממתינים מוויקיפדיה</a>. אותה הרצה כמו בטופס שם.</p>
+      <p>בוחר ערכים ידועים מהקטגוריה, ו־Claude כותב להם הגדרות (לפי <code>docs/prompts/wikipedia.md</code>) או דוחה אותם. התוצאות ממתינות לסקירה ב־<a href="../manage/collection.html#waiting">📚 ← 📥 ממתינים מוויקיפדיה</a>. אותה הרצה כמו בטופס שם.</p>
       <label>קטגוריה <select id="wiki-category"></select></label>
       <label>כמה <input id="wiki-count" type="number" min="1" max="200" value="50"></label>
       <label>אורך עד <input id="wiki-maxlen" type="number" min="7" max="12" value="7" title="התשובה הארוכה ביותר, באותיות"></label>
@@ -98,6 +98,6 @@
       </div>
     </div>
   </main>
-  <script src="tools.js?v=4be00553"></script>
+  <script src="tools.js?v=c63790be"></script>
 </body>
 </html>

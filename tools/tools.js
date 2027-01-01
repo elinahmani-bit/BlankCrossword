@@ -65,7 +65,7 @@ async function loadCounts() {
     wikidataChecks(c.wikidata);
     $('stats').textContent = '';
   } catch (e) {
-    $('stats').textContent = `⚠️ ${e.message} (העוזר המקומי פועל? ./startHint.sh)`;
+    $('stats').textContent = `⚠️ ${e.message} (העוזר המקומי פועל? helper/startHint.sh)`;
   }
 }
 

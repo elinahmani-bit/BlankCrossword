@@ -41,7 +41,7 @@ async function load() {
     all = (await api({ action: 'candidates' })).candidates;
   } catch (e) {
     $('stats').textContent = '';
-    setStatus(`לא ניתן לטעון: ${e.message}. ודאו שהעוזר המקומי פועל (./startHint.sh) ושהורץ tools/wikidata-download.py`, 'error');
+    setStatus(`לא ניתן לטעון: ${e.message}. ודאו שהעוזר המקומי פועל (helper/startHint.sh) ושהורץ tools/wikidata-download.py`, 'error');
     return;
   }
   if (!all.length) {

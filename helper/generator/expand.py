@@ -19,7 +19,7 @@ import urllib.request
 
 from . import collection
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # the repository (helper/generator/ is two levels down)
 DONE = os.path.join(ROOT, 'data', 'expand-done.tsv')
 USER_AGENT = 'BlankCrossword/1.0 (Hebrew crossword word list; python-urllib)'
 MAX_SUGGESTIONS = 15

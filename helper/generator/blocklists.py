@@ -14,7 +14,7 @@ import os
 import re
 import threading
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # the repository (helper/generator/ is two levels down)
 BLOCKED = os.path.join(ROOT, 'tools', 'blocked-words')
 UNWANTED = os.path.join(ROOT, 'tools', 'unwanted-words')
 FINALS = str.maketrans('םןץףך', 'מנצפכ')

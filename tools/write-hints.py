@@ -17,7 +17,7 @@ import random
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, 'helper'))   # the generator package
 from generator import claude_cli  # noqa: E402
 from generator import collection  # noqa: E402
 from generator import hints as H  # noqa: E402

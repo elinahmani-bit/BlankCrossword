@@ -14,8 +14,8 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
-spec = importlib.util.spec_from_file_location('hint_server', os.path.join(ROOT, 'hint-server.py'))
+sys.path.insert(0, os.path.join(ROOT, 'helper'))
+spec = importlib.util.spec_from_file_location('hint_server', os.path.join(ROOT, 'helper', 'hint-server.py'))
 server = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(server)
 
@@ -415,10 +415,17 @@ class TestServer(unittest.TestCase):
                 C.PATH, B.UNWANTED, WD.CANDIDATES, WD.REJECTED = saved
                 server._words = None
 
-    def test_editor_page_served(self):
-        for name in ('collection.html', 'collection.js', 'candidates.html', 'candidates.js'):
+    def test_pages_served(self):
+        for name in ('puzzle/', 'puzzle/app.js', 'manage/collection.html', 'manage/collection.js', 'manage/candidates.html',
+                     'manage/candidates.js', 'tools/tools.html', 'tools/tools.js', 'manage/'):
             with urllib.request.urlopen(f'{self.url}/{name}', timeout=10) as res:
-                self.assertEqual(res.status, 200)
+                self.assertEqual(res.status, 200, name)
+        with urllib.request.urlopen(f'{self.url}/', timeout=10) as res:          # → the puzzle
+            self.assertTrue(res.url.endswith('/puzzle/'))
+            self.assertIn(b'app.js', res.read())
+        for name in ('tools/add-wikipedia.py', 'helper/hint-server.py', 'collection.html', '../data/collection.tsv'):
+            with self.assertRaises(urllib.error.HTTPError, msg=name):
+                urllib.request.urlopen(f'{self.url}/{name}', timeout=10)
 
     def test_hint_still_works(self):
         status, data = self.post('/hint', {'clue': 'ברכה', 'pattern': '____', 'anchor': 'both'})

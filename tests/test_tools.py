@@ -11,7 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 class TestTools(unittest.TestCase):
     def test_tools_compile(self):
-        scripts = glob.glob(os.path.join(ROOT, 'tools', '*.py')) + [os.path.join(ROOT, 'hint-server.py')]
+        scripts = glob.glob(os.path.join(ROOT, 'tools', '*.py')) + [os.path.join(ROOT, 'helper', 'hint-server.py')]
         self.assertTrue(scripts)
         with tempfile.TemporaryDirectory() as tmp:
             for path in scripts:

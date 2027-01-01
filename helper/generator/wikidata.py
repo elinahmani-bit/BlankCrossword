@@ -27,7 +27,7 @@ import threading
 from . import blocklists
 from . import collection
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # the repository (helper/generator/ is two levels down)
 CANDIDATES = os.path.join(ROOT, 'data', 'wikidata-candidates.tsv')
 REJECTED = os.path.join(ROOT, 'data', 'wikidata-rejected.tsv')
 FIELDS = ['word', 'answer', 'category', 'description', 'sitelinks', 'freq', 'qid', 'article', 'israel']

@@ -15,7 +15,7 @@ import threading
 
 from . import collection
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # the repository (helper/generator/ is two levels down)
 PATH = os.path.join(ROOT, 'data', 'hints.tsv')
 PROMPT = os.path.join(ROOT, 'docs', 'prompts', 'hints.md')
 FIELDS = ['answer', 'clue', 'nudge', 'hint', 'date']

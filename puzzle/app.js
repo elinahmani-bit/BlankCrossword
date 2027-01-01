@@ -1269,7 +1269,7 @@ async function generatePuzzle() {
     setStatus(location.protocol === 'file:'
       ? 'הדף נפתח כקובץ ולכן אינו יכול ליצור תשבץ — פתחו את http://127.0.0.1:8765'
       : offline
-        ? 'העוזר המקומי לא פועל — הפעילו python3 hint-server.py'
+        ? 'העוזר המקומי לא פועל — הפעילו helper/startHint.sh'
         : `⚠️ יצירת התשבץ נכשלה: ${err.message}`, true);
   } finally {
     clearInterval(timer);
@@ -1509,7 +1509,7 @@ async function sendUnwanted(word) {
       : `👎 „${shown}” כבר ברשימת המילים הלא רצויות`);
   } catch (err) {
     setStatus(err instanceof TypeError
-      ? 'העוזר המקומי לא פועל — הפעילו python3 hint-server.py'
+      ? 'העוזר המקומי לא פועל — הפעילו helper/startHint.sh'
       : `⚠️ ההוספה נכשלה: ${err.message}`, true);
   }
 }
@@ -2513,9 +2513,9 @@ async function requestHint() {
       showHint({
         title: `💡 ${ctx.label} · ${ctx.clue}`,
         text: asFile
-          ? 'הדף נפתח כקובץ, ולכן אינו יכול לבקש רמזים.\nהפעילו python3 hint-server.py ופתחו את:\nhttp://127.0.0.1:8765'
+          ? 'הדף נפתח כקובץ, ולכן אינו יכול לבקש רמזים.\nהפעילו helper/startHint.sh ופתחו את:\nhttp://127.0.0.1:8765/puzzle/'
           : offline
-            ? 'עוזר הרמזים לא פועל. הפעילו במחשב זה (מתיקיית הפרויקט):\npython3 hint-server.py'
+            ? 'עוזר הרמזים לא פועל. הפעילו במחשב זה (מתיקיית הפרויקט):\nhelper/startHint.sh'
             : `שגיאה בקבלת רמז: ${err.message}`,
         error: true,
       });

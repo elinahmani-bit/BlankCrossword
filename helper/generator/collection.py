@@ -34,7 +34,7 @@ import re
 import tempfile
 import threading
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # the repository (helper/generator/ is two levels down)
 PATH = os.path.join(ROOT, 'data', 'collection.tsv')
 IMPORTED = os.path.join(ROOT, 'data', 'imported-puzzles')
 PUZZLES = os.path.expanduser('~/Insync/Crosswords')

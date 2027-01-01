@@ -61,20 +61,22 @@ MODEL = os.environ.get('HINT_MODEL', 'opus')
 TIMEOUT_S = 120
 MAX_BODY = 4096
 
-# Static files of the app, served from this script's folder (nothing else)
-APP_DIR = os.path.dirname(os.path.abspath(__file__))
+# Static files of the app, by their path in the repository (nothing else is served):
+# the puzzle, data management (📚 🧭) and the tools page. / goes to the puzzle.
+APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the repository (this is helper/)
 STATIC_FILES = {
-    'index.html': 'text/html; charset=utf-8',
-    'app.js': 'text/javascript; charset=utf-8',
-    'definitions.js': 'text/javascript; charset=utf-8',
-    'style.css': 'text/css; charset=utf-8',
-    'collection.html': 'text/html; charset=utf-8',
-    'collection.js': 'text/javascript; charset=utf-8',
-    'candidates.html': 'text/html; charset=utf-8',
-    'candidates.js': 'text/javascript; charset=utf-8',
-    'tools.html': 'text/html; charset=utf-8',
-    'tools.js': 'text/javascript; charset=utf-8',
+    'puzzle/index.html': 'text/html; charset=utf-8',
+    'puzzle/app.js': 'text/javascript; charset=utf-8',
+    'puzzle/definitions.js': 'text/javascript; charset=utf-8',
+    'puzzle/style.css': 'text/css; charset=utf-8',
+    'manage/collection.html': 'text/html; charset=utf-8',
+    'manage/collection.js': 'text/javascript; charset=utf-8',
+    'manage/candidates.html': 'text/html; charset=utf-8',
+    'manage/candidates.js': 'text/javascript; charset=utf-8',
+    'tools/tools.html': 'text/html; charset=utf-8',
+    'tools/tools.js': 'text/javascript; charset=utf-8',
 }
+FOLDER_INDEX = {'puzzle/': 'puzzle/index.html', 'manage/': 'manage/collection.html', 'tools/': 'tools/tools.html'}
 
 FINALS = str.maketrans('םןץףך', 'מנצפכ')
 PATTERN_RE = re.compile(r'^[א-ת_]{2,12}$')
@@ -387,7 +389,15 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/health':
             self._send(200, {'ok': True}, origin)
             return
-        name = 'index.html' if path == '/' else path.lstrip('/')
+        name = path.lstrip('/')
+        if name in ('', 'index.html') or name.rstrip('/') in ('puzzle', 'manage', 'tools') and not name.endswith('/'):
+            # The root (as on GitHub Pages) → the puzzle; a folder without its slash → with it
+            self.send_response(302)
+            self.send_header('Location', '/puzzle/' if name in ('', 'index.html') else f'/{name}/')
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
+        name = FOLDER_INDEX.get(name, name)
         if name in STATIC_FILES:
             with open(os.path.join(APP_DIR, name), 'rb') as f:
                 data = f.read()

@@ -4,13 +4,20 @@ A Hebrew-language web app for solving blank crossword puzzles. Definitions are p
 
 ## Architecture
 
-A purely static web app — three files, no build step, no server:
+The repository has four parts:
+
+- `puzzle/`: the puzzle itself, published on GitHub Pages (for anyone).
+- `manage/`: data management (📚 the collection editor, 🧭 Wikidata candidates); local only.
+- `tools/`: the tool scripts and the 🛠 tools page that runs them; local only.
+- `helper/`: the local helper (`hint-server.py`, started with `helper/startHint.sh`) and the Python `generator/` package, shared by the three.
+
+The puzzle is a purely static web app — three files, no build step, no server (the helper adds 💡 and 🎲 when it runs):
 
 | File | Purpose |
 |------|---------|
-| `index.html` | Page structure and Tesseract.js CDN import |
-| `style.css` | Layout, grid styling, and visual states |
-| `app.js` | Grid logic, keyboard handling, and OCR integration |
+| `puzzle/index.html` | Page structure and Tesseract.js CDN import |
+| `puzzle/style.css` | Layout, grid styling, and visual states |
+| `puzzle/app.js` | Grid logic, keyboard handling, and OCR integration |
 
 ## Layout
 
@@ -99,7 +106,7 @@ Ctrl shortcuts go by the physical key, so they work on a Hebrew keyboard layout 
 
 ### Definitions list
 
-`definitions.js` parses the OCR text into horizontal entries (rows א–ל, under `אופקי:`) and vertical entries (columns 1–12, under `אנכי:`); within an entry, clues are separated by `/`, in the order the words appear (right-to-left / top-to-bottom).
+`puzzle/definitions.js` parses the OCR text into horizontal entries (rows א–ל, under `אופקי:`) and vertical entries (columns 1–12, under `אנכי:`); within an entry, clues are separated by `/`, in the order the words appear (right-to-left / top-to-bottom).
 
 - OCR is noisy (`ה` for `ד.`, `ב,` / `ו:` / `-` for labels, `1.` for `11.`, `4` for `8`, missing commas, `אנבי` for `אנכי`), so the parser collects every plausible marker per label, scores clean ones above garbled ones, and picks the best-scoring sequence in label order. On all saved puzzles it recovers every entry with the correct number of clues.
 - A **📋 רשימה / ✏️ טקסט** toggle switches between the parsed list and the raw editable text; editing the text re-parses it. Unrecognized labels are flagged in red.
@@ -132,25 +139,25 @@ The app trims cells no placement can use, and sends which end is certain (`ancho
 Tested on the solved saved puzzles: in a solving-like simulation (random words solved: their letters and the black cells at their ends marked; 30 rounds per puzzle), the bolded clue was never wrong (known for 89% of cursor cells), a hint's block was never wrong (known for 97% of clues), and the true placement was always among the possible ones. On complete grids the clue mapping is block k = clue k, as before. The price of not assuming anything: with every black cell marked but no letters typed, 48% of words have a single placement (about 2 possible lengths on average); typed letters narrow it.
 
 How it works:
-- The app sends the clue and, when the word's cells are known, its **letter pattern** (letters already entered, `_` for empty; empty = unknown) to a **local helper**, `hint-server.py`, which runs `claude -p` (Claude Code, non-interactive, using this PC's Claude Code login) with no tools and a fixed JSON output schema. It returns up to 8 ranked candidates and a nudge.
+- The app sends the clue and, when the word's cells are known, its **letter pattern** (letters already entered, `_` for empty; empty = unknown) to a **local helper**, `helper/hint-server.py`, which runs `claude -p` (Claude Code, non-interactive, using this PC's Claude Code login) with no tools and a fixed JSON output schema. It returns up to 8 ranked candidates and a nudge.
 - When the pattern is known, the app keeps only candidates that **fit the letters already in the grid** and one of the word's possible placements (exact, or one of the possible lengths at a line edge). If none fits, it asks again with the new letters, and says so if still nothing fits.
 - One Claude call per word (~5–10 s, ≈2¢); further levels and repeated requests are instant (cached).
-- The helper's console prints each prompt sent (the per-word message; the fixed instructions are `SYSTEM_PROMPT` in `hint-server.py`) and the candidates returned, for research.
+- The helper's console prints each prompt sent (the per-word message; the fixed instructions are `SYSTEM_PROMPT` in `helper/hint-server.py`) and the candidates returned, for research.
 
 Running the helper (on each PC that should give hints; requires Claude Code installed and logged in):
 
 ```bash
-./startHint.sh                # easiest: starts the helper and opens the app
-./startHint.sh --no-browser   # starts the helper only (open the app yourself when needed)
-python3 hint-server.py        # or by hand: leave it running, then open http://127.0.0.1:8765
+helper/startHint.sh                # easiest: starts the helper and opens the app
+helper/startHint.sh --no-browser   # starts the helper only (open the app yourself when needed)
+python3 helper/hint-server.py        # or by hand: leave it running, then open http://127.0.0.1:8765
 ```
 
-What `startHint.sh` does:
+What `helper/startHint.sh` does:
 1. If the helper is already running (it answers `/health`), it just opens http://127.0.0.1:8765 in the browser (with `--no-browser`: it only says so).
-2. Otherwise it opens that address after a second (skipped with `--no-browser`) and runs `hint-server.py` in the foreground, so Ctrl+C (or closing the terminal) stops the helper.
+2. Otherwise it opens that address after a second (skipped with `--no-browser`) and runs `helper/hint-server.py` in the foreground, so Ctrl+C (or closing the terminal) stops the helper.
 
 Which version of the app runs:
-- **http://127.0.0.1:8765 is the local copy**: the helper serves `index.html`, `app.js`, `definitions.js` and `style.css` from its own folder (this repo, uncached). Local edits show up on a plain reload, even before they are committed; checking out another commit serves that version. Use this address instead of double-clicking `index.html`: a page opened as a file has a `null` origin, which the helper refuses (sandboxed frames on any website share that origin, so allowing it would let any site use the helper).
+- **http://127.0.0.1:8765 is the local copy**: the helper serves `puzzle/index.html`, `puzzle/app.js`, `puzzle/definitions.js` and `puzzle/style.css` from its own folder (this repo, uncached). Local edits show up on a plain reload, even before they are committed; checking out another commit serves that version. Use this address instead of double-clicking `puzzle/index.html`: a page opened as a file has a `null` origin, which the helper refuses (sandboxed frames on any website share that origin, so allowing it would let any site use the helper).
 - **https://elinahmani-bit.github.io/BlankCrossword/ is the pushed version.** It can use the helper too, while the helper runs on the same PC.
 - The browser keeps remembered settings (save folder, column widths) per address, so they are set once for each.
 
@@ -168,7 +175,7 @@ The helper can also build a whole new puzzle (how it works, procedures and setti
 - **File name:** Save then suggests `generated-<date>-<seed>.json`, so the previous puzzle's file isn't overwritten by accident.
 - **Errors:** if the helper isn't running (or the collection is missing), the status line says so.
 - **One at a time:** the helper generates one puzzle at a time. A second request gets "already generating".
-- **📚 The collection editor** (next to 🎲) opens `collection.html` in a new tab, to view, search, edit, add and delete answer/clue pairs (see GENERATOR-GUIDE.md).
+- **📚 The collection editor** (next to 🎲) opens `manage/collection.html` in a new tab, to view, search, edit, add and delete answer/clue pairs (see GENERATOR-GUIDE.md).
 
 ### Solving aids (generated puzzles only)
 
@@ -218,10 +225,10 @@ Puzzles are stored as JSON files in a folder the user chooses — intended to be
 
 ## Deployment
 
-Hosted on GitHub Pages from `main`. Pages serves assets with `max-age=600`, so `index.html` links them with a cache-busting version: `style.css?v=<hash>` and `app.js?v=<hash>`, where `<hash>` is the first 8 hex chars of the file's `sha1sum`. **Whenever `app.js` or `style.css` changes, update its `?v=` in `index.html` in the same commit** (done manually — there is no hook):
+Hosted on GitHub Pages from `main`. The puzzle is in `puzzle/`; the root `index.html` only forwards to it, so the site's old address keeps working. Pages serves assets with `max-age=600`, so `puzzle/index.html` links them with a cache-busting version: `style.css?v=<hash>` and `app.js?v=<hash>`, where `<hash>` is the first 8 hex chars of the file's `sha1sum`. **Whenever `puzzle/app.js` or `puzzle/style.css` changes, update its `?v=` in `puzzle/index.html` in the same commit** (done manually — there is no hook):
 
 ```bash
-for f in app.js style.css; do v=$(sha1sum $f | cut -c1-8); sed -i -E "s#(\"$f)(\?v=[0-9a-f]+)?\"#\1?v=$v\"#" index.html; done
+cd puzzle && for f in app.js style.css definitions.js; do v=$(sha1sum $f | cut -c1-8); sed -i -E "s#(\"$f)(\?v=[0-9a-f]+)?\"#\1?v=$v\"#" index.html; done
 ```
 
 The app is a static site (HTML + CSS + JS) and can be hosted on any free static hosting provider:

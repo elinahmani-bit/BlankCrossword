@@ -4,16 +4,18 @@ A practical guide to the 🎲 puzzle generator: the data it uses, the flow from 
 
 For the design history and measurements, see [GENERATOR-PLAN.md](GENERATOR-PLAN.md). For the app itself, see [PLAN.md](PLAN.md).
 
+**Where things are:** `puzzle/` (the puzzle, on GitHub Pages), `manage/` (📚 and 🧭), `tools/` (the tool scripts and the 🛠 page), `helper/` (the local helper and the `generator/` package). Start the helper with `helper/startHint.sh`: it opens 📚 at http://127.0.0.1:8765/manage/; the puzzle is at …/puzzle/ and the tools at …/tools/. Run the tools from the project folder, e.g. `python3 tools/write-hints.py`.
+
 ## The flow at a glance
 
 ```
 🎲 Generate Puzzle (app)
    │  POST /generate
    ▼
-hint-server.py (local helper)
-   1. Pattern   generator/pattern.py   black cells shaped like the newspaper's        (~35 ms)
-   2. Fill      generator/fill.py      every row/column word is a collected answer    (median ~1.5 s)
-   3. Clues     generator/clues.py     each answer gets one of its real clues         (instant)
+helper/hint-server.py (local helper)
+   1. Pattern   helper/generator/pattern.py   black cells shaped like the newspaper's        (~35 ms)
+   2. Fill      helper/generator/fill.py      every row/column word is a collected answer    (median ~1.5 s)
+   3. Clues     helper/generator/clues.py     each answer gets one of its real clues         (instant)
    │  { definitions, solution, seed, seconds, patterns }
    ▼
 app: definitions list + empty grid; solution kept for ✔ / 🔤 / 📖 / 👎
@@ -26,7 +28,7 @@ Everything runs locally. Generating uses no AI and costs nothing. (Claude is use
 ### What it is
 
 `data/collection.tsv` is a table of answers with their clues, one pair per line: `answer<TAB>clue<TAB>source<TAB>where`.
-- **answer:** as the answer is normally written: final letters, and where needed a space, hyphen, geresh or gershayim (`שלום`, `קב ונקי`, `ג'מייקה`, `צה"ל`). Its **grid form** is the letters alone, without final forms (`שלומ`, `קבונקי`, `גמייקה`, `צהל`): the generator, the word lists, duplicate checks, lengths and patterns all use the grid form (`grid_form()` in `generator/collection.py`).
+- **answer:** as the answer is normally written: final letters, and where needed a space, hyphen, geresh or gershayim (`שלום`, `קב ונקי`, `ג'מייקה`, `צה"ל`). Its **grid form** is the letters alone, without final forms (`שלומ`, `קבונקי`, `גמייקה`, `צהל`): the generator, the word lists, duplicate checks, lengths and patterns all use the grid form (`grid_form()` in `helper/generator/collection.py`).
 - **clue:** the clue as printed in the newspaper.
 - **source:** `puzzle` (a solved newspaper puzzle), `wikipedia` (see "Adding from Wikipedia" below) or `manual` (added in the editor).
 - **where:** the puzzle and line it came from (`2025-10-31 א`), the Wikipedia article title, or the date it was added in the editor.
@@ -56,7 +58,7 @@ Run it when you save newly solved puzzles. The helper notices the changed file o
 
 ### The editor (📚)
 
-Open it with **📚** next to 🎲 in the app, or at http://127.0.0.1:8765/collection.html. It needs the helper (`./startHint.sh`).
+`helper/startHint.sh` starts the helper and opens it, at http://127.0.0.1:8765/manage/ (the puzzle has no link to it: the puzzle is for solvers).
 
 - **One box, "חיפוש והוספה", for both searching and adding:** its two fields, תשובה and הגדרה, filter the list as you type (the answer field by answer, letters only, and any of its comma-separated parts; the clue field by clue text). **➕ הוסף** (or Enter) adds what's in them, when both are filled; with one empty, Enter just searches. So before adding you already see whether the answer or the clue is there. **✖ ניקוי** empties both and shows the whole list. Below them: filter by length, source and state; sort by answer, length or source. **❔** opens the legend of the buttons.
 - **✏️ Edit** the answer or the clue (Enter saves, Esc cancels). A new spelling of the same answer (the same letters, e.g. `קבונקי` → `קב ונקי`) applies to all the answer's clues. **🗑 Delete** (a second click confirms). **➕ Add:** one clue with one answer or several, separated by commas (`גאז, ראפ`); answers it already has are skipped. The box stays in place while the list scrolls (on a window under 640px tall it scrolls away). **Double-click a row** to copy its clue, with all the answers it has, into the fields (the list then shows that clue's answers): type more answers after the last comma, or change the clue to give the same answers a new one. After adding, the answer field is emptied and the clue stays, so the list shows the clue with all its answers. **↩ חזרה לשורה** then returns to the list as it was, with its search and filters, scrolled to the double-clicked row, so you can go on browsing from there.
@@ -73,7 +75,7 @@ python3 tools/review-answers.py                  # about a second; a couple of m
 python3 tools/review-answers.py --build-titles   # first re-read the titles from the Wikipedia dump (a few minutes)
 ```
 
-Or from the browser: **🛠 כלים** in 📚's header (http://127.0.0.1:8765/tools.html) → 🔤 הצעות כתיב → ▶ הרץ.
+Or from the browser: **🛠 כלים** in 📚's header (http://127.0.0.1:8765/tools/tools.html) → 🔤 הצעות כתיב → ▶ הרץ.
 
 - **כך בוויקיפדיה / בוויקימילון:** a Wikipedia or Wiktionary title has the same letters with a space, geresh, gershayim or hyphen (`גמייקה` → `ג'מייקה`, `קבונקי` → `קב ונקי`). Skipped for answers that are words as they are (common, or a one-word title), and for answers of 2–3 letters (mostly acronyms).
 - **אולי שתי מילים:** two common words with the same letters, which appear together in Wikipedia's text at least 5 times (`משכידו` → `משך ידו`). About half are right.
@@ -111,7 +113,7 @@ Claude checks each clue against its Wikipedia definition and writes the suspects
 
 **Reviewing before adopting (`--preview`):** the results go to `data/wikipedia-preview.tsv` instead of the collection, and nothing else changes. In 📚, **מצב → 📥 ממתינים מוויקיפדיה (N)** lists them: the answer with 🔗 to the article (edit it in place, e.g. to drop a leading ה: הנגב → נגב; the article's title stays in the pair's `where`), the suggested clue (edit it in place too), the Wikipedia definition in grey, and the category. **✔** (or Enter in either field) adopts it as edited into the collection (`source=wikipedia`); **✖** rejects it to the skipped list; untouched items wait for later. "✔ אמץ את כל המוצגים" and "✖ דחה את כל המוצגים" act on what the category menu shows, after a second click to confirm. Claude's own rejections are at the end, collapsed ("נדחו על ידי Claude"), with its reason: type a clue and ✔ to adopt one anyway. The run form's category menu shows each category's "left" count (the full numbers: `--stats`).
 
-**Running from 📚 instead of the terminal:** the waiting view starts with a form, **▶ הרצה חדשה מוויקיפדיה**: category (each with its "left" count for the chosen length and words), how many (up to 200), longest answer (7–12) and words (1–3). **▶ הרץ** asks the helper to run `tools/add-wikipedia.py --preview` with those options, the same command as in the terminal; its output shows in the box below, line by line, and in the helper's terminal. You can leave the page and come back: the run goes on and the box picks it up. When it ends, the list reloads with the new items first, marked **חדש**, and the box sums it up (suggested, rejected, cost). **⏹ עצירה** stops it like Ctrl+C; the tool saves after each batch of 50, so what was done stays. One run at a time; the helper accepts only these options, checked. The same form is also a card on **🛠 כלים** (tools.html), with a link to this view; items from a run started there are marked **חדש** here too.
+**Running from 📚 instead of the terminal:** the waiting view starts with a form, **▶ הרצה חדשה מוויקיפדיה**: category (each with its "left" count for the chosen length and words), how many (up to 200), longest answer (7–12) and words (1–3). **▶ הרץ** asks the helper to run `tools/add-wikipedia.py --preview` with those options, the same command as in the terminal; its output shows in the box below, line by line, and in the helper's terminal. You can leave the page and come back: the run goes on and the box picks it up. When it ends, the list reloads with the new items first, marked **חדש**, and the box sums it up (suggested, rejected, cost). **⏹ עצירה** stops it like Ctrl+C; the tool saves after each batch of 50, so what was done stays. One run at a time; the helper accepts only these options, checked. The same form is also a card on **🛠 כלים** (tools/tools.html), with a link to this view; items from a run started there are marked **חדש** here too.
 
 **Category stats:** *eligible* = one word, 3–7 letters, a real definition (what a run can pick); *collected* = already in the collection from any source; *rejected* = skipped before or on a word list; *waiting* = in the preview; *left* = what the next runs can still pick. As of 2026-12-31: מושגים ושמות עצם 5,843 left, מקומות וגאוגרפיה 3,534, טבע, מדע ורפואה 907, תרבות, אמנות ובידור 715, אישים 442, היסטוריה, צבא ופוליטיקה 117, ספורט 30. (With the old frequency rule, the main category was used up and the others had 3–261 left.)
 
@@ -128,7 +130,7 @@ Wikidata has places, people and things with a Hebrew name and a short Hebrew des
 1. **Download (once, and whenever you want a fresh list):** `python3 tools/wikidata-download.py` (about 10 minutes, longer when a service asks it to slow down; free, no AI; it saves after each category, so a failure keeps what was done). For 24 categories (countries, cities, rivers, mountains, islands, chemical elements, instruments, foods, writers, poets, composers, painters, scientists; and nature and science: mammals, birds, fish, reptiles and amphibians, insects, plants, diseases, organs, minerals, chemical compounds, units) it asks Wikidata's public query service (for nature and science, QLever, a faster free Wikidata engine: the tree of life is too heavy for the main service; animals and plants at the species, genus or subspecies level) for the items that have a Hebrew Wikipedia article and enough articles in other languages, with each item's *sitelinks* (the number of language editions with an article: London ~360, a small town ~20). It writes `data/wikidata-candidates.tsv`; your decisions are kept. `--only ערים,הרים` refreshes some categories and keeps the rest. Or from the browser: **🛠 כלים** → 🧭 מועמדים מוויקינתונים, with a checkbox per category (and its current number of candidates); none ticked means all; ⏹ stops it, keeping the categories done. A person is offered by surname (ויליאם שייקספיר → שייקספיר), a species without מצוי (קרפיון מצוי → קרפיון), and a place without its kind when the description already says it (נחל סנאים, "נחל בישראל" → סנאים; also הר, נהר, האי, גבעת, ואדי…, but not before the article: הר הכרמל stays whole); the full name is shown under the answer. **Places in Israel** (and the Golan) are the exception for mountains, rivers and cities: a Hebrew article is enough, since an Israeli hill or stream rarely has articles abroad (הר כחל, נחל דליות). Wikidata must name Israel as the country or place them in the Golan; a few Hermon peaks it lists only under Syria (הר שיאון) are missed.
    - It replaces `Wikidata/Wikidata.py`, which asked for items that are directly an "instance of" the category. That misses most of them (Paris is a "capital", a kind of city), finds no people at all (a writer is an instance of "human" with the occupation writer), and kept an arbitrary 3,000 per category.
 2. **Fame:** log2 of the sitelinks, plus up to 1 point when the word is common in Hebrew subtitles. The bonus is small on purpose: many place names are also ordinary words (איפה is a town in Nigeria), and their frequency says nothing about the place. A place in Israel gets 2 more points. A generic item ranks just above its best-known variant (חסידה before חסידה לבנה, תה before תה ירוק), marked "כללי ל-N" under the answer; not for people and places, where a shared start is a coincidence (באר, באר שבע).
-3. **The page:** 🧭 מועמדים in the 📚 editor's header (or http://127.0.0.1:8765/candidates.html). Choose a category; the list is sorted by fame, and the slider hides the less known. The description is the suggested clue, and you can edit it in place.
+3. **The page:** 🧭 מועמדים in the 📚 editor's header (or http://127.0.0.1:8765/manage/candidates.html). Choose a category; the list is sorted by fame, and the slider hides the less known. The description is the suggested clue, and you can edit it in place.
 4. **Keys:** ↑/↓ move · Enter or + adds to the collection (`source=wikidata`) · Delete or − rejects · N edits the answer · E edits the clue (in both, Enter adds and Esc leaves). **W** or 🔗 next to the answer opens the article's first paragraph under the row (from Wikipedia's summary service), with a link to the full article (Ctrl+click on 🔗 opens it directly). Select a few words in it and **← להגדרה** makes them the clue; a warning shows if they contain the answer. While it's open it follows ↑/↓; Esc or a click elsewhere closes it.
    - **Editing the answer** drops a name's kind when the clue already says it: נחל שורק → שורק for "נחל בישראל". The Wikidata name is kept in the pair's `where` ("ויקינתונים: נהרות · נחל שורק"), so the item stays hidden from the list; the same holds when you rename a Wikidata answer later in 📚. Nothing you do on the page changes `wikidata-candidates.tsv` (only the download writes it): your answer and clue go to the collection, and the item keeps its original text.
 5. **Memory:** rejected items go to `data/wikidata-rejected.tsv` and aren't shown again; the "שנדחו" view shows them, and ↩ (or Enter) brings one back. Items on the word lists are hidden. Accepted items move to the **"שנוספו"** view, with the pairs accepted for them; there ✔ (or Enter) adds another clue, and ↩ next to a pair takes it out of the collection (with none left, the item is back in the list). A pair belongs to its item by the name recorded in `where` and the category, so accepting מונה for קלוד מונה doesn't mark the island מונה, and קניה the country doesn't mark the city. When the collection already has the word from elsewhere (a newspaper puzzle, Wikipedia), the item stays in the list with those pairs shown under the description: usually another meaning (קוק — ההר הגבוה בניו זילנד, for the singer), so you decide whether this one deserves a clue too. Only when a pair has the very same clue as the description does the item count as added. Deleting a Wikidata pair in 📚 rejects the item.
@@ -136,7 +138,7 @@ Wikidata has places, people and things with a Hebrew name and a short Hebrew des
 
 ### More answers for a category clue (🧩 להרחבה)
 Many clues name a category: עיר באיטליה, יסוד כימי, צייר צרפתי. More answers for them make puzzles more varied.
-1. **The list:** in 📚, the "מצב" menu → **🧩 להרחבה**. It shows each clue once, with its answers, most answers first. A clue is listed if it has 2 or more answers, or starts with a category word (עיר, נהר, הר, מדינה, צייר, סוג, קיבוץ…; `CATEGORY_WORDS` in `generator/expand.py`). The search box and length filter still apply.
+1. **The list:** in 📚, the "מצב" menu → **🧩 להרחבה**. It shows each clue once, with its answers, most answers first. A clue is listed if it has 2 or more answers, or starts with a category word (עיר, נהר, הר, מדינה, צייר, סוג, קיבוץ…; `CATEGORY_WORDS` in `helper/generator/expand.py`). The search box and length filter still apply.
 2. **🔎 עוד תשובות:** the helper sends Claude the clue and its answers, and asks for up to 15 more well-known ones that fit exactly. It takes about 10 seconds and costs 1–2 cents (shown in the status line). Each suggestion is then looked up on Hebrew Wikipedia. One with no article is grey, marked "?", and starts unticked. One already in the collection ("באוסף: …" shows its other clues) also starts unticked: adding it gives the word another clue, not a new word. The rest start ticked, with 🔗 to the article.
    - The kind the clue names is dropped, as in your collection: for "הר באפריקה", הר קניה becomes קניה (but הר השולחן stays whole). The Wikipedia check still uses the full name.
    - Claude's note under the list may warn about doubtful ones (e.g. הר סיני is in Asia).
@@ -175,7 +177,7 @@ python3 tools/write-hints.py                       # all pairs without hints (st
 python3 tools/write-hints.py --count 20 --redo     # try an edited prompt on pairs that already have hints
 ```
 
-Or from the browser: **🛠 כלים** in 📚's header (http://127.0.0.1:8765/tools.html) → 💡 רמזים מוכנים: how many, the model, random, redo, then ▶ הרץ. The card shows how many pairs still have no hints; the output shows below, line by line, and the run goes on if you leave the page. ⏹ stops it like Ctrl+C (what was written is saved). The helper runs one tool at a time, shared with ▶ in the 📥 waiting view, and accepts only these options, checked.
+Or from the browser: **🛠 כלים** in 📚's header (http://127.0.0.1:8765/tools/tools.html) → 💡 רמזים מוכנים: how many, the model, random, redo, then ▶ הרץ. The card shows how many pairs still have no hints; the output shows below, line by line, and the run goes on if you leave the page. ⏹ stops it like Ctrl+C (what was written is saved). The helper runs one tool at a time, shared with ▶ in the 📥 waiting view, and accepts only these options, checked.
 
 - **The prompt** is `docs/prompts/hints.md`: edit it freely; the next run uses it. Text between `<!--` and `-->` isn't sent.
 - **Model:** `sonnet` (the latest Sonnet) by default; `--model opus` for the stronger one (it cost $0.13 per 50 pairs in the first trial).
@@ -186,14 +188,14 @@ Or from the browser: **🛠 כלים** in 📚's header (http://127.0.0.1:8765/t
 
 ## 2. Pattern and fill
 
-**Pattern** (`generator/pattern.py`):
+**Pattern** (`helper/generator/pattern.py`):
 - **Placement:** black cells are placed one at a time, only where the app's rules still hold:
   - no two black cells next to each other;
   - every letter belongs to a word.
 - **Weighting:** cutting a long run is favored, and leaving a 2-letter piece is discouraged.
 - **Acceptance:** a pattern is kept only if it fits limits measured on 31 newspaper puzzles (see the settings table).
 
-**Fill** (`generator/fill.py`):
+**Fill** (`helper/generator/fill.py`):
 - **The search:** it always fills next the word place with the fewest candidates, and checks the crossing words ahead.
 - **Candidates:** all matching answers, in random order; up to 30 are tried per word place.
 - **Rules:** no answer appears twice in a puzzle.
@@ -205,7 +207,7 @@ A **seed** makes a puzzle reproducible: the same seed and the same collection gi
 
 ## 3. The clues
 
-Every answer already has at least one real clue. `pick_clues` in `generator/clues.py` chooses one at random when there are several. It avoids a clue containing `/` (the clue separator) or something the parser would read as a line label ("ב.", "3."), unless it is the answer's only clue.
+Every answer already has at least one real clue. `pick_clues` in `helper/generator/clues.py` chooses one at random when there are several. It avoids a clue containing `/` (the clue separator) or something the parser would read as a line label ("ב.", "3."), unless it is the answer's only clue.
 
 The clues are laid out as the newspaper's definitions text (`אופקי:` / `א. … / …`, `אנכי:` / `1. … / …`). The app parses it exactly like an OCR'd puzzle.
 
@@ -215,21 +217,21 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 
 | Task | Steps |
 |---|---|
-| **First setup** (or a new computer) | copy `data/` from the old computer (the collection, with your edits, lives only there), or start fresh with `tools/build.sh` → `./startHint.sh` |
-| **Generate a puzzle** | `./startHint.sh` → open http://127.0.0.1:8765 → 🎲 צור תשבץ (a few seconds) → Ctrl+S to keep it, including its solution. Hovering over a clue shows its source (תשבץ and the puzzle's date, ויקיפדיה, ויקינתונים and the category, נוסף ידנית), never a name that could give the answer away. **📏** (after the active clue, the "📏 אורך" button, or Ctrl+I) reveals the answer's length and words, printed-crossword style after the clue: (4), (2,4), (2-6); the helper sends each clue's shape from the answer as written in the collection, and it's saved with the puzzle |
+| **First setup** (or a new computer) | copy `data/` from the old computer (the collection, with your edits, lives only there), or start fresh with `tools/build.sh` → `helper/startHint.sh` |
+| **Generate a puzzle** | `helper/startHint.sh` → open http://127.0.0.1:8765 → 🎲 צור תשבץ (a few seconds) → Ctrl+S to keep it, including its solution. Hovering over a clue shows its source (תשבץ and the puzzle's date, ויקיפדיה, ויקינתונים and the category, נוסף ידנית), never a name that could give the answer away. **📏** (after the active clue, the "📏 אורך" button, or Ctrl+I) reveals the answer's length and words, printed-crossword style after the clue: (4), (2,4), (2-6); the helper sends each clue's shape from the answer as written in the collection, and it's saved with the puzzle |
 | **Check / reveal** | ✔ בדוק marks wrong cells in red · 🔤 גלה אות · 📖 גלה מילה (undoable) |
 | **Drop a bad answer** | cursor on it → 👎 → confirm |
 | **Add newly solved puzzles** | save them in ~/Insync/Crosswords → `tools/build.sh` (imports only the new ones; no restart needed) |
-| **View, edit, add or delete pairs** | 📚 in the app (or http://127.0.0.1:8765/collection.html) |
+| **View, edit, add or delete pairs** | 📚 in the app (or http://127.0.0.1:8765/manage/collection.html) |
 | **Pick items from Wikidata** | `python3 tools/wikidata-download.py` once (or 🛠 כלים) → 🧭 מועמדים in 📚 |
 | **Add more Wikipedia entries** | `python3 tools/add-wikipedia.py [--count N] [--category …]` (no restart needed) |
-| **Try generation without the app** | `python3 -m generator.pattern [seed]` prints a pattern · `python3 -m generator.fill [seed]` prints a filled grid · `python3 -m generator.clues [seed]` prints answers and clues and saves `data/samples/seed-<n>.json`, loadable with Ctrl+O → ממיקום אחר |
+| **Try generation without the app** | `python3 -m generator.pattern [seed]` prints a pattern · `python3 -m generator.fill [seed]` prints a filled grid · `PYTHONPATH=helper python3 -m generator.clues [seed]` prints answers and clues and saves `data/samples/seed-<n>.json`, loadable with Ctrl+O → ממיקום אחר |
 | **Run the tests** | `python3 -m unittest discover -s tests` (about a minute; hint tests use a fake Claude) |
 | **Keep your word choices** | commit `tools/unwanted-words` now and then; it's in git |
 
 ## 5. Settings
 
-### Collection (`tools/build-collection.py`, `generator/collection.py`)
+### Collection (`tools/build-collection.py`, `helper/generator/collection.py`)
 
 | Setting | Default | Effect |
 |---|---|---|
@@ -239,7 +241,7 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | `--include-unfinished` | off | Also import puzzles with unsolved words (their solved words) |
 | `ANSWER_RE` | 2–14 Hebrew letters | Answers kept |
 
-### Wikipedia (`tools/add-wikipedia.py`, `generator/wikipedia.py`)
+### Wikipedia (`tools/add-wikipedia.py`, `helper/generator/wikipedia.py`)
 
 | Setting | Default | Effect |
 |---|---|---|
@@ -257,7 +259,7 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | `MAX_CLUE_LEN` | 40 | Longest clue accepted |
 | `docs/prompts/wikipedia.md` | | The prompt: rules for clues and for rejecting entries |
 
-### Pattern (`generator/pattern.py`), applies after a helper restart
+### Pattern (`helper/generator/pattern.py`), applies after a helper restart
 
 | Setting | Default | Effect |
 |---|---|---|
@@ -271,7 +273,7 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | `NEWSPAPER_LIMITS['undercrossed']` | 0–0 | Words with fewer than half their letters crossed by another word (hard to pin down: only the middle of ג?ז is crossed, and ראפ fits too). The newspaper has 4 in 2,340 words |
 | `_cut_weight`: `- 6`, `0.15` | | How strongly runs over 6 letters get cut, and how strongly 2-letter pieces are avoided |
 
-### Fill (`generator/fill.py`), applies after a helper restart
+### Fill (`helper/generator/fill.py`), applies after a helper restart
 
 | Setting | Default | Effect |
 |---|---|---|
@@ -281,7 +283,7 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | `FULL_DRAW` | 5,000 | Up to this many candidates, all are shuffled; above it (a larger collection later), only the first ones by priority |
 | `generate_filled(time_limit=…)` | 60 s | Safety limit before giving up |
 
-### Helper (`hint-server.py`), applies after a helper restart
+### Helper (`helper/hint-server.py`), applies after a helper restart
 
 | Setting | Default | Effect |
 |---|---|---|
@@ -295,21 +297,21 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 |---|---|---|
 | `tools/build-collection.py`, `tools/build.sh` | import new solved puzzles | yes |
 | `tools/blocked-words`, `tools/unwanted-words` | words left out | yes |
-| `generator/collection.py` | reads solved puzzles; reads and writes the collection | yes |
-| `tools/add-wikipedia.py`, `generator/wikipedia.py` | add Wikipedia entries with Claude-shortened clues | yes |
-| `generator/pattern.py` | black-cell patterns | yes |
-| `generator/fill.py` | answer index + grid filler | yes |
-| `generator/clues.py` | picks clues, definitions text | yes |
-| `generator/blocklists.py` | reads and appends the two lists | yes |
-| `generator/claude_cli.py` | runs `claude -p` (for 💡 hints, prepared hints, Wikipedia clues and 🧩 suggestions) | yes |
-| `collection.html`, `collection.js` | the collection editor (📚) | yes |
-| `tools.html`, `tools.js` | running add-wikipedia, write-hints, review-answers and the Wikidata download from the browser (🛠) | yes |
-| `candidates.html`, `candidates.js`, `generator/wikidata.py`, `tools/wikidata-download.py` | picking Wikidata items (🧭) | yes |
-| `tools/review-answers.py`, `generator/review.py` | spelling suggestions for the editor | yes |
+| `helper/generator/collection.py` | reads solved puzzles; reads and writes the collection | yes |
+| `tools/add-wikipedia.py`, `helper/generator/wikipedia.py` | add Wikipedia entries with Claude-shortened clues | yes |
+| `helper/generator/pattern.py` | black-cell patterns | yes |
+| `helper/generator/fill.py` | answer index + grid filler | yes |
+| `helper/generator/clues.py` | picks clues, definitions text | yes |
+| `helper/generator/blocklists.py` | reads and appends the two lists | yes |
+| `helper/generator/claude_cli.py` | runs `claude -p` (for 💡 hints, prepared hints, Wikipedia clues and 🧩 suggestions) | yes |
+| `manage/collection.html`, `manage/collection.js` | the collection editor (📚) | yes |
+| `tools/tools.html`, `tools/tools.js` | running add-wikipedia, write-hints, review-answers and the Wikidata download from the browser (🛠) | yes |
+| `manage/candidates.html`, `manage/candidates.js`, `helper/generator/wikidata.py`, `tools/wikidata-download.py` | picking Wikidata items (🧭) | yes |
+| `tools/review-answers.py`, `helper/generator/review.py` | spelling suggestions for the editor | yes |
 | `docs/prompts/wikipedia.md` | the prompt for Wikipedia clues | yes |
-| `generator/hints.py`, `tools/write-hints.py`, `docs/prompts/hints.md` | prepared 💡 hints for generated puzzles, and their prompt | yes |
-| `generator/expand.py` | 🧩 more answers for category clues (Claude + Wikipedia check) | yes |
-| `hint-server.py` | helper: `/hint`, `/generate`, `/unwanted`, `/collection`, and serves the app | yes |
+| `helper/generator/hints.py`, `tools/write-hints.py`, `docs/prompts/hints.md` | prepared 💡 hints for generated puzzles, and their prompt | yes |
+| `helper/generator/expand.py` | 🧩 more answers for category clues (Claude + Wikipedia check) | yes |
+| `helper/hint-server.py` | helper: `/hint`, `/generate`, `/unwanted`, `/collection`, and serves the app | yes |
 | `tests/` | unit and endpoint tests | yes |
 | `data/collection.tsv` | the collection | **no** |
 | `data/imported-puzzles` | puzzles already imported, skipped by later imports | **no** |
@@ -322,4 +324,4 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | `data/wikipedia-fame.tsv` | every Hebrew Wikipedia article's sitelinks (from QLever), for ranking by fame | **no** |
 | `data/answer-suggestions.tsv`, `data/answer-suggestions-dismissed.tsv` | open and dismissed spelling suggestions | **no** |
 | `data/written-titles.tsv`, `data/plain-titles.txt`, `data/split-counts.tsv` | Wikipedia/Wiktionary titles and phrase counts for the suggestions | **no** |
-| `data/samples/` | puzzles from `python3 -m generator.clues` | **no** |
+| `data/samples/` | puzzles from `PYTHONPATH=helper python3 -m generator.clues` | **no** |

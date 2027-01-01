@@ -9,7 +9,7 @@ import sys
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, 'helper'))
 from generator import clues as C  # noqa: E402
 from generator import collection  # noqa: E402
 from generator import fill as F  # noqa: E402
@@ -119,7 +119,7 @@ class TestParserRoundTrip(unittest.TestCase):
             self.assertTrue(all(clues.values()))
             text = C.definitions_text(clues)
             parsed = json.loads(subprocess.run(
-                ['node', '-e', 'const {parseDefinitions}=require("./definitions.js");'
+                ['node', '-e', 'const {parseDefinitions}=require("./puzzle/definitions.js");'
                  'let t="";process.stdin.on("data",d=>t+=d).on("end",()=>'
                  'console.log(JSON.stringify(parseDefinitions(t))))'],
                 input=text, capture_output=True, text=True, cwd=ROOT, check=True).stdout)
