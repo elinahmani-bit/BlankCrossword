@@ -39,6 +39,19 @@ class TestWrite(unittest.TestCase):
             f.write('<!-- a note\nfor me -->\nWrite hints.\n')
         self.real_prompt, H.PROMPT = H.PROMPT, self.prompt
 
+    def test_move_keeps_the_hints_of_an_edited_pair(self):
+        H.save('אוקינוס', 'מקווה מים עצום', 'כחול וגדול', 'האוקיינוס השקט', path=self.path)
+        self.assertTrue(H.move('אוקינוס', 'מקווה מים עצום', 'אוקיינוס', 'מקווה מים עצום', self.path))
+        index = H.read(self.path)
+        self.assertNotIn(H.key('אוקינוס', 'מקווה מים עצום'), index)
+        moved = index[H.key('אוקיינוס', 'מקווה מים עצום')]
+        self.assertEqual((moved['answer'], moved['nudge']), ('אוקיינוס', 'כחול וגדול'))
+        # A clue edit too; hints the new pair already has win; no hints: nothing to move
+        H.save('אוקיינוס', 'ים ענק', 'משלו', 'משלו', path=self.path)
+        self.assertFalse(H.move('אוקיינוס', 'מקווה מים עצום', 'אוקיינוס', 'ים ענק', self.path))
+        self.assertEqual(H.read(self.path)[H.key('אוקיינוס', 'ים ענק')]['nudge'], 'משלו')
+        self.assertFalse(H.move('ים', 'אין רמזים', 'ימה', 'אין רמזים', self.path))
+
     def tearDown(self):
         H.PROMPT = self.real_prompt
         self.tmp.cleanup()

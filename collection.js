@@ -237,6 +237,12 @@ function restoreState() {
     for (const id of KEPT) if (typeof st.values?.[id] === 'string') $(id).value = st.values[id];
     shown = Math.max(PAGE, st.shown || PAGE);
   }
+  // collection.html#waiting (from 🛠 כלים): open the 📥 waiting view
+  if (location.hash === '#waiting') {
+    $('state').value = 'waiting';
+    history.replaceState(null, '', location.pathname);
+    st = null;
+  }
   render();
   if (st) window.scrollTo(0, st.scroll || 0);
 }
@@ -349,6 +355,13 @@ function rowEditor(r, tr) {
       }
       const { row, respelled } = await api({ action: 'edit', answer: r.answer, clue: r.clue,
         new_answer: answer.value, new_clue: clue.value });
+      // The hints moved with the pair (the helper keeps them); edited here, they're saved as edited
+      const oldKey = hintKey(r.answer, r.clue);
+      const newKey = hintKey(row.answer, row.clue);
+      if (oldKey !== newKey && hints[oldKey] && !hints[newKey]) {
+        hints[newKey] = hints[oldKey];
+        delete hints[oldKey];
+      }
       await saveHints(row.answer, row.clue);
       // A new spelling of the same answer is applied to all its pairs
       if (respelled) rows.forEach((x) => { if (x.answer === old) x.answer = row.answer; });
@@ -873,6 +886,10 @@ function renderWaiting() {
     runChecked = true;
     api({ action: 'progress', since: 0 }).then((p) => {
       if (p.status === 'idle') return;
+      if (p.tool === 'wikipedia' && p.status !== 'running' && !runNewSince) {
+        runNewSince = p.started;   // the last run (here or in 🛠 כלים): its items are "חדש"
+        if (waiting) render();
+      }
       $('run-log').textContent = '';
       showRun(p);
       if (p.status === 'running') runTimer = setTimeout(pollRun, p.tool === 'wikipedia' ? 2000 : 5000);

@@ -7,7 +7,7 @@
 const API = location.protocol === 'http:' && location.port && location.port !== '8000'
   ? '/collection' : 'http://127.0.0.1:8765/collection';
 const NAMES = { hints: '💡 רמזים מוכנים', review: '🔤 הצעות כתיב', wikidata: '🧭 מועמדים מוויקינתונים',
-  wikipedia: '📥 ויקיפדיה (מ־📚)' };
+  wikipedia: '📥 ערכים מוויקיפדיה' };
 const KEY = 'tools-form';
 
 const $ = (id) => document.getElementById(id);
@@ -44,6 +44,18 @@ function wikidataChecks(cats) {
   }));
 }
 
+// 📥 the categories, each with how many are left for the chosen length and words
+const num = (id, low, high, dflt) => Math.min(high, Math.max(low, Math.round(Number($(id).value)) || dflt));
+async function loadWikiCategories() {
+  const sel = $('wiki-category');
+  const keep = sel.value || JSON.parse(sessionStorage.getItem(KEY) || '{}').wikiCategory;
+  try {
+    const w = await api({ action: 'waiting', max_len: num('wiki-maxlen', 7, 12, 7), words: num('wiki-words', 1, 3, 1) });
+    sel.replaceChildren(...w.stats.map((c) => new Option(`${c.category} (${c.left.toLocaleString('he')} נותרו)`, c.category)));
+    if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
+  } catch (e) { /* the helper is down: loadCounts says so */ }
+}
+
 // What each tool would work on
 async function loadCounts() {
   try {
@@ -64,7 +76,8 @@ function summary(p) {
     return `נכתבו ${w[1]}, נכשלו ${w[2]} · $${w[3]}`;
   if (p.tool === 'review' && (w = m.match(/suggestions (\d+)/))) return `${w[1]} הצעות כתיב (ב־📚: מצב → הצעות כתיב)`;
   if (p.tool === 'wikidata' && (w = m.match(/candidates (\d+), new (\d+)/))) return `${Number(w[1]).toLocaleString('he')} מועמדים (${Number(w[2]).toLocaleString('he')} מהקטגוריות שהורדו) · בדף 🧭`;
-  if (p.tool === 'wikipedia' && (w = m.match(/suggested (\d+), rejected (\d+)/))) return `${w[1]} הצעות, ${w[2]} נדחו`;
+  if (p.tool === 'wikipedia' && (w = m.match(/suggested (\d+), rejected (\d+)(?:, cost \$([\d.]+))?/)))
+    return `${w[1]} הצעות, ${w[2]} נדחו על ידי Claude${w[3] ? ` · $${w[3]}` : ''} (ממתינות ב־📚 ← 📥)`;
   return '';
 }
 
@@ -102,7 +115,7 @@ async function poll() {
     const p = await api({ action: 'progress', since: seen });
     show(p);
     if (p.status === 'running') timer = setTimeout(poll, 2000);
-    else if (before === 'running') loadCounts();
+    else if (before === 'running') { loadCounts(); if (p.tool === 'wikipedia') loadWikiCategories(); }
   } catch (e) {
     timer = setTimeout(poll, 5000);
   }
@@ -115,7 +128,15 @@ async function runOrStop(tool) {
     if (tool === 'hints') {
       const count = Math.min(10000, Math.max(1, Math.round(Number($('hints-count').value)) || 50));
       body = { ...body, count, model: $('hints-model').value, random: $('hints-random').checked, redo: $('hints-redo').checked };
-      sessionStorage.setItem(KEY, JSON.stringify({ count, model: body.model, random: body.random, redo: body.redo }));
+      const st = JSON.parse(sessionStorage.getItem(KEY) || '{}');
+      sessionStorage.setItem(KEY, JSON.stringify({ ...st, count, model: body.model, random: body.random, redo: body.redo }));
+    }
+    if (tool === 'wikipedia') {
+      body = { ...body, category: $('wiki-category').value, count: num('wiki-count', 1, 200, 50),
+        max_len: num('wiki-maxlen', 7, 12, 7), words: num('wiki-words', 1, 3, 1) };
+      const st = JSON.parse(sessionStorage.getItem(KEY) || '{}');
+      sessionStorage.setItem(KEY, JSON.stringify({ ...st, wikiCategory: body.category, wikiCount: body.count,
+        wikiMaxLen: body.max_len, wikiWords: body.words }));
     }
     if (tool === 'wikidata') {
       body.only = [...$('wikidata-categories').querySelectorAll('input:checked')].map((x) => x.value);
@@ -137,6 +158,9 @@ function setup() {
     if (st.model) $('hints-model').value = st.model;
     $('hints-random').checked = !!st.random;
     $('hints-redo').checked = !!st.redo;
+    if (st.wikiCount) $('wiki-count').value = st.wikiCount;
+    if (st.wikiMaxLen) $('wiki-maxlen').value = st.wikiMaxLen;
+    if (st.wikiWords) $('wiki-words').value = st.wikiWords;
   } catch { /* defaults */ }
   document.querySelectorAll('.tool').forEach((f) => f.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -147,7 +171,9 @@ function setup() {
     if ($('wikidata-all').checked) $('wikidata-categories').querySelectorAll('input').forEach((x) => { x.checked = false; });
     else $('wikidata-all').checked = true;   // ticked by choosing categories; unticking alone means nothing
   });
+  ['wiki-maxlen', 'wiki-words'].forEach((id) => $(id).addEventListener('change', loadWikiCategories));
   loadCounts();
+  loadWikiCategories();
   // A run already going (or the last one): pick it up
   api({ action: 'progress', since: 0 }).then((p) => {
     if (p.status === 'idle') return;

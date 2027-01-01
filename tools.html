@@ -68,6 +68,17 @@
       <p>בדרך כלל כמה שניות; בפעם הראשונה, או כשיש צירופים חדשים לספור, כמה דקות.</p>
     </form>
 
+    <form class="panel tool" data-tool="wikipedia" autocomplete="off">
+      <h2>📥 ערכים מוויקיפדיה (לאזור ההמתנה)</h2>
+      <p>בוחר ערכים ידועים מהקטגוריה, ו־Claude כותב להם הגדרות (לפי <code>docs/prompts/wikipedia.md</code>) או דוחה אותם. התוצאות ממתינות לסקירה ב־<a href="collection.html#waiting">📚 ← 📥 ממתינים מוויקיפדיה</a>. אותה הרצה כמו בטופס שם.</p>
+      <label>קטגוריה <select id="wiki-category"></select></label>
+      <label>כמה <input id="wiki-count" type="number" min="1" max="200" value="50"></label>
+      <label>אורך עד <input id="wiki-maxlen" type="number" min="7" max="12" value="7" title="התשובה הארוכה ביותר, באותיות"></label>
+      <label>מילים <input id="wiki-words" type="number" min="1" max="3" value="1" title="שמות ערכים של עד כמה מילים (ים המלח: 2)"></label>
+      <button type="submit" class="run primary" data-tool="wikipedia">▶ הרץ</button>
+      <p>בסוגריים: כמה ערכים נותרו בקטגוריה לפי האורך ומספר המילים. כ־50 ערכים בכל קריאה ל־Claude, נשמר אחרי כל אחת; המחיר מופיע בסוף.</p>
+    </form>
+
     <form class="panel tool" data-tool="wikidata" autocomplete="off">
       <h2>🧭 מועמדים מוויקינתונים</h2>
       <p>מוריד מוויקינתונים את הפריטים לכל קטגוריה, הידועים ביותר קודם, לדף 🧭 מועמדים. בלי Claude ובלי עלות; כל הקטגוריות כ־10 דקות. ההחלטות שכבר קיבלת ב־🧭 נשמרות. בסוגריים: כמה מועמדים יש כעת.</p>
@@ -87,6 +98,6 @@
       </div>
     </div>
   </main>
-  <script src="tools.js?v=01fa48c4"></script>
+  <script src="tools.js?v=4be00553"></script>
 </body>
 </html>

@@ -85,6 +85,20 @@ def save(answer, clue, nudge, hint, path=None):
         write(index, path)
 
 
+def move(answer, clue, new_answer, new_clue, path=None):
+    """An edited pair keeps its hints: an edit mostly fixes the spelling
+    (אוקינוס → אוקיינוס), not the meaning, so the hints stay until edited by
+    hand. Hints the new pair already has win. Returns whether any moved."""
+    with _lock:
+        index = read(path)
+        old, new = key(answer, clue), key(new_answer, new_clue)
+        if old == new or old not in index or new in index:
+            return False
+        index[new] = {**index.pop(old), 'answer': new_answer, 'clue': new[1]}
+        write(index, path)
+        return True
+
+
 def clean(text):
     return ' '.join(str(text or '').split()).strip('"״')
 

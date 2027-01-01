@@ -565,6 +565,7 @@ class Handler(BaseHTTPRequestHandler):
                 result = {'rows': added, 'existing': existing}
             elif action == 'edit':
                 row, respelled = C.edit(text['answer'], text['clue'], text['new_answer'], text['new_clue'])
+                gen_hints.move(text['answer'], text['clue'], row['answer'], row['clue'])   # 💡 stay with the pair
                 result = {'row': row, 'respelled': respelled}
             elif action == 'respell':      # apply a spelling suggestion to all the answer's pairs
                 result = {'changed': C.respell(text['answer'], text['new_answer'])}
