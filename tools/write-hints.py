@@ -46,6 +46,7 @@ def main():
             print(f'  {r["answer"]} — {r["clue"]}')
         return
     if not todo:
+        print('result: written 0, failed 0, cost $0.00')
         return
 
     def run(system, user, schema):
@@ -54,8 +55,11 @@ def main():
     try:
         written, failed, cost = H.write_hints(todo, run, args.batch)
     except KeyboardInterrupt:
-        sys.exit('\nstopped; what was written so far is saved')
+        print('\nstopped; what was written so far is saved', flush=True)
+        print('result: stopped', flush=True)
+        sys.exit(130)
     print(f'\nwrote {len(written)} to {H.PATH}; {len(failed)} failed (tried again next run); cost ${cost:.2f}')
+    print(f'result: written {len(written)}, failed {len(failed)}, cost ${cost:.2f}')
     for r, nudge, hint in written[:40]:
         print(f'  {r["answer"]} — {r["clue"]}\n      💡 {nudge}\n      💡💡 {hint}')
     for r, why in failed:

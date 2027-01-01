@@ -82,7 +82,13 @@ def main():
         sample = [f"{i['answer']} → {i['suggestion']}" for i in items if i['reason'] == reason][:12]
         if sample:
             print(f'  {review.REASONS[reason]}: ' + ' · '.join(sample))
+    print(f'result: suggestions {len(items)}')
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print('\nstopped; the suggestions file is unchanged', flush=True)
+        print('result: stopped', flush=True)
+        sys.exit(130)

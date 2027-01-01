@@ -73,6 +73,8 @@ python3 tools/review-answers.py                  # about a second; a couple of m
 python3 tools/review-answers.py --build-titles   # first re-read the titles from the Wikipedia dump (a few minutes)
 ```
 
+Or from the browser: **🛠 כלים** in 📚's header (http://127.0.0.1:8765/tools.html) → 🔤 הצעות כתיב → ▶ הרץ.
+
 - **כך בוויקיפדיה / בוויקימילון:** a Wikipedia or Wiktionary title has the same letters with a space, geresh, gershayim or hyphen (`גמייקה` → `ג'מייקה`, `קבונקי` → `קב ונקי`). Skipped for answers that are words as they are (common, or a one-word title), and for answers of 2–3 letters (mostly acronyms).
 - **אולי שתי מילים:** two common words with the same letters, which appear together in Wikipedia's text at least 5 times (`משכידו` → `משך ידו`). About half are right.
 - **אולי פ רגילה בסוף:** ends with ף, but usually written with a regular פ (loanwords: `טרמף` → `טרמפ`).
@@ -172,6 +174,8 @@ python3 tools/write-hints.py --count 50 --random   # a sample, to check the hint
 python3 tools/write-hints.py                       # all pairs without hints (stop with Ctrl+C any time)
 python3 tools/write-hints.py --count 20 --redo     # try an edited prompt on pairs that already have hints
 ```
+
+Or from the browser: **🛠 כלים** in 📚's header (http://127.0.0.1:8765/tools.html) → 💡 רמזים מוכנים: how many, the model, random, redo, then ▶ הרץ. The card shows how many pairs still have no hints; the output shows below, line by line, and the run goes on if you leave the page. ⏹ stops it like Ctrl+C (what was written is saved). The helper runs one tool at a time, shared with ▶ in the 📥 waiting view, and accepts only these options, checked.
 
 - **The prompt** is `docs/prompts/hints.md`: edit it freely; the next run uses it. Text between `<!--` and `-->` isn't sent.
 - **Model:** `sonnet` (the latest Sonnet) by default; `--model opus` for the stronger one (it cost $0.13 per 50 pairs in the first trial).
@@ -299,6 +303,7 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | `generator/blocklists.py` | reads and appends the two lists | yes |
 | `generator/claude_cli.py` | runs `claude -p` (for 💡 hints, prepared hints, Wikipedia clues and 🧩 suggestions) | yes |
 | `collection.html`, `collection.js` | the collection editor (📚) | yes |
+| `tools.html`, `tools.js` | running write-hints and review-answers from the browser (🛠) | yes |
 | `candidates.html`, `candidates.js`, `generator/wikidata.py`, `tools/wikidata-download.py` | picking Wikidata items (🧭) | yes |
 | `tools/review-answers.py`, `generator/review.py` | spelling suggestions for the editor | yes |
 | `docs/prompts/wikipedia.md` | the prompt for Wikipedia clues | yes |

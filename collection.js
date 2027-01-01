@@ -782,6 +782,16 @@ function refreshRunStats() {
 }
 
 function showRun(p) {
+  if (p.tool && p.tool !== 'wikipedia') {
+    // Another tool (🛠 כלים) is running: one run at a time
+    const other = p.status === 'running';
+    runStatus = other ? 'other' : 'idle';
+    $('run-btn').disabled = other;
+    $('run-summary').textContent = other ? '⏳ כלי אחר רץ כעת (🛠 כלים); אפשר להריץ כשיסתיים' : '';
+    $('run-summary').className = 'hint';
+    return;
+  }
+  $('run-btn').disabled = false;
   const log = $('run-log');
   if (p.lines.length) {
     if (!runLogClosed) $('run-output').hidden = false;
@@ -806,11 +816,12 @@ async function pollRun() {
   clearTimeout(runTimer);
   try {
     const before = runStatus;
-    const p = await api({ action: 'progress', since: runSeen });
+    const p = await api({ action: 'progress', since: runStatus === 'other' ? 0 : runSeen });
+    if (runStatus === 'other' && p.tool === 'wikipedia') runSeen = 0;
     showRun(p);
     if (p.status === 'running') {
       runTimer = setTimeout(pollRun, 2000);
-    } else if (before === 'running') {
+    } else if (before === 'running' && p.tool === 'wikipedia') {
       // Finished: the new items, marked, at the top
       runNewSince = p.started;
       waiting = null;
@@ -864,7 +875,7 @@ function renderWaiting() {
       if (p.status === 'idle') return;
       $('run-log').textContent = '';
       showRun(p);
-      if (p.status === 'running') runTimer = setTimeout(pollRun, 2000);
+      if (p.status === 'running') runTimer = setTimeout(pollRun, p.tool === 'wikipedia' ? 2000 : 5000);
     }).catch(() => {});
   }
   if (!waiting) { loadWaiting(); return; }

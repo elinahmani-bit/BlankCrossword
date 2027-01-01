@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>כלים</title>
+  <style>
+    :root { --bg: #f6f7f9; --card: #fff; --line: #dde1e7; --text: #1f2933; --muted: #6b7785;
+            --blue: #2563eb; --red: #dc2626; --green: #15803d; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; background: var(--bg); color: var(--text); font-size: 15px; }
+    header { background: var(--card); border-bottom: 1px solid var(--line); padding: 12px 20px; display: flex;
+             align-items: baseline; gap: 16px; flex-wrap: wrap; }
+    h1 { font-size: 20px; margin: 0; }
+    #stats { color: var(--red); }
+    header nav { margin-inline-start: auto; display: flex; gap: 16px; }
+    header a { color: var(--blue); text-decoration: none; }
+    main { max-width: 1000px; margin: 0 auto; padding: 16px 20px 40px; }
+    .panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
+             display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-bottom: 12px; }
+    .panel h2 { width: 100%; margin: 0; font-size: 16px; }
+    .panel p { width: 100%; margin: 0; color: var(--muted); font-size: 13px; }
+    label { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+    input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--text); }
+    input[type=number] { width: 80px; }
+    button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 5px 12px; }
+    button:hover:not(:disabled) { background: #eef2f7; }
+    button:disabled { opacity: .45; cursor: default; }
+    button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+    button.primary:hover:not(:disabled) { background: #1d4ed8; }
+    code { direction: ltr; unicode-bidi: isolate; font-size: 13px; }
+    .count { color: var(--text) !important; }
+    .hint { color: var(--muted); font-size: 14px; }
+    .hint.ok { color: var(--green); } .hint.error { color: var(--red); }
+    #output { position: relative; }
+    #output[hidden] { display: none; }
+    #output-title { color: var(--muted); font-size: 13px; margin-bottom: 4px; }
+    #log { margin: 0; padding: 6px 8px; max-height: 420px; overflow: auto; background: #f8fafc; border: 1px solid var(--line);
+           border-radius: 6px; font-size: 12px; direction: ltr; text-align: left; white-space: pre-wrap; }
+    #log-close { position: absolute; top: 26px; right: 6px; padding: 0 6px; font-size: 12px; line-height: 1.6; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🛠 כלים</h1>
+    <span id="stats"></span>
+    <nav><a href="collection.html">📚 האוסף</a><a href="index.html">→ חזרה לתשבץ</a></nav>
+  </header>
+  <main>
+    <form class="panel tool" data-tool="hints" autocomplete="off">
+      <h2>💡 רמזים מוכנים</h2>
+      <p>Claude כותב לכל זוג רמז עקיף ורמז ישיר, לפי <code>docs/prompts/hints.md</code>. השחקן רואה אותם בכפתור 💡 בתשבץ. <span id="hints-pending" class="count"></span></p>
+      <label>כמה <input id="hints-count" type="number" min="1" max="10000" value="50"></label>
+      <label>מודל <select id="hints-model"><option value="sonnet">Sonnet (ברירת מחדל)</option><option value="opus">Opus (יקר יותר)</option><option value="haiku">Haiku (זול)</option></select></label>
+      <label title="זוגות אקראיים במקום לפי סדר האוסף"><input id="hints-random" type="checkbox"> אקראי</label>
+      <label title="גם זוגות שכבר יש להם רמזים (כותב מחדש)"><input id="hints-redo" type="checkbox"> לכתוב מחדש</label>
+      <button type="submit" class="run primary" data-tool="hints">▶ הרץ</button>
+      <p>כ־50 זוגות בכל קריאה ל־Claude; מה שנכתב נשמר מיד, כך שעצירה לא מאבדת דבר. המחיר מופיע בסוף.</p>
+    </form>
+
+    <form class="panel tool" data-tool="review" autocomplete="off">
+      <h2>🔤 הצעות כתיב</h2>
+      <p>בודק את התשובות באוסף מול ויקיפדיה ומציע כתיב (רווח, גרש, אות סופית), בלי Claude ובלי עלות. התוצאות ב־📚: מצב → הצעות כתיב. <span id="review-current" class="count"></span></p>
+      <button type="submit" class="run primary" data-tool="review">▶ הרץ</button>
+      <p>בדרך כלל כמה שניות; בפעם הראשונה, או כשיש צירופים חדשים לספור, כמה דקות.</p>
+    </form>
+
+    <div class="panel">
+      <h2>פלט</h2>
+      <span id="summary" class="hint">הרצה אחת בכל פעם (כולל ▶ ב־📚 ← ממתינים מוויקיפדיה).</span>
+      <div id="output" hidden style="width: 100%">
+        <div id="output-title"></div>
+        <button type="button" id="log-close" title="סגירת הפלט (ההרצה, אם פועלת, ממשיכה)" aria-label="סגירת הפלט">✖</button>
+        <pre id="log"></pre>
+      </div>
+    </div>
+  </main>
+  <script src="tools.js?v=203c0ed5"></script>
+</body>
+</html>

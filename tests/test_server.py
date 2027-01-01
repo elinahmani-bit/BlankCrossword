@@ -220,6 +220,25 @@ class TestServer(unittest.TestCase):
                 self.assertTrue(self.post('/collection', {'action': 'stop'})[1]['stopped'])
                 p = wait_end()
                 self.assertEqual((p['status'], p['summary']), ('stopped', 'result: suggested 0, rejected 0, stopped'))
+
+                # 🛠 the tools page: write-hints and review-answers, through the same runner
+                saved_tools = (server.HINTS_TOOL, server.REVIEW_TOOL)
+                server.HINTS_TOOL = server.REVIEW_TOOL = server.WIKI_TOOL
+                try:
+                    hints = {'action': 'run', 'tool': 'hints', 'count': 2, 'model': 'sonnet', 'random': True, 'redo': False}
+                    for bad in ({'model': 'gpt'}, {'count': 0}, {'count': '2'}, {'random': 'yes'}):
+                        self.assertEqual(self.post('/collection', {**hints, **bad})[0], 409, bad)
+                    self.assertEqual(self.post('/collection', {'action': 'run', 'tool': 'rm'})[0], 409)
+                    self.assertEqual(self.post('/collection', hints)[1]['tool'], 'hints')
+                    p = wait_end()
+                    self.assertEqual(p['status'], 'done')
+                    self.assertIn('args: --count 2 --model sonnet --random', '\n'.join(p['lines']))
+                    self.post('/collection', {'action': 'run', 'tool': 'review', 'count': 1})   # its options are ignored
+                    p = wait_end()
+                    self.assertEqual((p['tool'], p['status']), ('review', 'error'))      # the fake needs --count: fails
+                    self.assertEqual(self.post('/collection', {'action': 'tools'})[0], 200)
+                finally:
+                    server.HINTS_TOOL, server.REVIEW_TOOL = saved_tools
             finally:
                 server.WIKI_TOOL, W.SOURCE = saved
 

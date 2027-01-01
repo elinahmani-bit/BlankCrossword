@@ -71,6 +71,8 @@ STATIC_FILES = {
     'collection.js': 'text/javascript; charset=utf-8',
     'candidates.html': 'text/html; charset=utf-8',
     'candidates.js': 'text/javascript; charset=utf-8',
+    'tools.html': 'text/html; charset=utf-8',
+    'tools.js': 'text/javascript; charset=utf-8',
 }
 
 FINALS = str.maketrans('םןץףך', 'מנצפכ')
@@ -185,7 +187,10 @@ def ask_claude(clue, pattern, anchor, lengths):
 # (tools/add-wikipedia.py --preview ...), its output kept for the page and
 # echoed here. ⏹ sends it Ctrl+C (SIGINT); it saves after each batch.
 WIKI_TOOL = os.path.join(APP_DIR, 'tools', 'add-wikipedia.py')
+HINTS_TOOL = os.path.join(APP_DIR, 'tools', 'write-hints.py')
+REVIEW_TOOL = os.path.join(APP_DIR, 'tools', 'review-answers.py')
 RUN_LIMITS = {'count': (1, 200), 'max_len': (7, 12), 'words': (1, 3)}
+HINT_MODELS = ('sonnet', 'opus', 'haiku')
 
 
 class ToolRun:
@@ -194,51 +199,64 @@ class ToolRun:
         self.proc = None
         self.lines = []
         self.status = 'idle'        # running | done | stopped | error
+        self.tool = ''              # wikipedia | hints | review
+        self.stop_asked = False
         self.started = ''           # 'YYYY-MM-DD HH:MM', to mark the run's items as new
         self.options = {}
 
     def start(self, category, count, max_len, words):
+        """add-wikipedia --preview (the 📥 view's form)"""
+        self.start_tool('wikipedia', [WIKI_TOOL, '--preview', '--category', category, '--count', str(count),
+                                      '--max-len', str(max_len), '--words', str(words)],
+                        f'▶ {category} · {count} · עד {max_len} אותיות · עד {words} מילים',
+                        {'category': category, 'count': count, 'max_len': max_len, 'words': words})
+
+    def start_tool(self, tool, args, title, options):
+        """Any of the tools: args after the Python interpreter (the script first)."""
         with self.lock:
             if self.status == 'running':
                 raise gen_collection.EditError('הרצה קודמת עדיין פועלת')
-            cmd = [sys.executable, '-u', WIKI_TOOL, '--preview', '--category', category, '--count', str(count),
-                   '--max-len', str(max_len), '--words', str(words)]
+            cmd = [sys.executable, '-u', *args]
             self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                          text=True, encoding='utf-8', errors='replace', cwd=APP_DIR,
                                          env={**os.environ, 'PYTHONUNBUFFERED': '1'},
                                          # A helper started in the background ignores Ctrl+C, and so would the
                                          # tool; with the default restored, ⏹ (SIGINT) stops it as Ctrl+C does
                                          preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
-            self.lines = [f'▶ {category} · {count} · עד {max_len} אותיות · עד {words} מילים']
+            self.lines = [title]
             self.status = 'running'
+            self.tool = tool
+            self.stop_asked = False
             self.started = time.strftime('%Y-%m-%d %H:%M')
-            self.options = {'category': category, 'count': count, 'max_len': max_len, 'words': words}
+            self.options = options
             print(f'run: {" ".join(cmd[2:])}', file=sys.stderr)
         threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
 
     def _read(self, proc):
         for line in proc.stdout:
             line = line.rstrip('\n')
-            print(f'  [add-wikipedia] {line}', file=sys.stderr)
+            print(f'  [{os.path.basename(proc.args[2])}] {line}', file=sys.stderr)
             with self.lock:
                 self.lines.append(line)
         proc.stdout.close()
         code = proc.wait()
         with self.lock:
             if self.status == 'running':
-                self.status = 'done' if code == 0 else 'stopped' if code == 130 else 'error'
+                stopped = code in (130, -signal.SIGINT) or (self.stop_asked and code != 0)
+                self.status = 'done' if code == 0 else 'stopped' if stopped else 'error'
 
     def stop(self):
         with self.lock:
             if self.status != 'running' or not self.proc:
                 return False
+            self.stop_asked = True
             self.proc.send_signal(signal.SIGINT)
             return True
 
     def progress(self, since=0):
         with self.lock:
             summary = next((l for l in reversed(self.lines) if l.startswith('result: ')), '')
-            return {'status': self.status, 'lines': self.lines[since:], 'total': len(self.lines),
+            return {'status': self.status, 'tool': self.tool, 'lines': self.lines[since:], 'total': len(self.lines),
                     'started': self.started, 'options': self.options, 'summary': summary}
 
 
@@ -580,12 +598,34 @@ class Handler(BaseHTTPRequestHandler):
                                                 max_len=max_len, words=words)
                 self._send(200, {'items': list(gen_wikipedia.read_preview().values()), 'stats': stats}, origin)
                 return
-            elif action == 'run':          # ▶ add-wikipedia --preview, from the form
+            elif action == 'run' and req.get('tool', 'wikipedia') == 'wikipedia':   # ▶ add-wikipedia --preview
                 if not os.path.exists(gen_wikipedia.SOURCE):
                     raise C.EditError('קובץ המקור של ויקיפדיה חסר')
                 o = run_options(req)
                 _tool_run.start(o['category'], o['count'], o['max_len'], o['words'])
                 result = _tool_run.progress()
+            elif action == 'run' and req.get('tool') == 'hints':                    # 🛠 write-hints
+                count, model = req.get('count'), req.get('model', 'sonnet')
+                if (not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= 10000
+                        or model not in HINT_MODELS or not all(isinstance(req.get(k, False), bool) for k in ('random', 'redo'))):
+                    raise C.EditError('ערך לא תקין')
+                args = [HINTS_TOOL, '--count', str(count), '--model', model]
+                args += ['--random'] * bool(req.get('random')) + ['--redo'] * bool(req.get('redo'))
+                _tool_run.start_tool('hints', args, f'▶ רמזים מוכנים · {count} · {model}'
+                                     + (' · אקראי' if req.get('random') else '') + (' · מחדש' if req.get('redo') else ''),
+                                     {'count': count, 'model': model})
+                result = _tool_run.progress()
+            elif action == 'run' and req.get('tool') == 'review':                   # 🛠 review-answers
+                _tool_run.start_tool('review', [REVIEW_TOOL], '▶ הצעות כתיב', {})
+                result = _tool_run.progress()
+            elif action == 'run':
+                raise C.EditError('כלי לא מוכר')
+            elif action == 'tools':        # 🛠 the tools page: what each tool would work on
+                rows = C.read(C.PATH)
+                pending = len(gen_hints.pending(rows, gen_hints.read()))
+                self._send(200, {'hints_pending': pending, 'pairs': len(rows),
+                                 'suggestions': len(gen_review.current(rows))}, origin)
+                return
             elif action == 'progress':
                 since = req.get('since', 0)
                 if not isinstance(since, int) or since < 0:
