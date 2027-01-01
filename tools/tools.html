@@ -1,103 +1,217 @@
 <!DOCTYPE html>
-<html lang="he" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>כלים</title>
+  <title>Tools · BlankCrossword</title>
   <style>
-    :root { --bg: #f6f7f9; --card: #fff; --line: #dde1e7; --text: #1f2933; --muted: #6b7785;
-            --blue: #2563eb; --red: #dc2626; --green: #15803d; }
+    :root {
+      --bg: #eef1f5; --pane: #fff; --line: #e3e7ed; --line-strong: #cfd6df; --text: #1d2530; --muted: #6b7684; --faint: #98a2ae;
+      --blue: #2f6fe4; --blue-soft: #eaf1fe; --green: #1f9d55; --green-soft: #e6f6ec; --red: #d93b3b; --red-soft: #fdecec;
+      --amber: #b7791f; --amber-soft: #fdf5e6; --radius: 10px; --shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 8px 24px rgba(16, 24, 40, .06);
+    }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; background: var(--bg); color: var(--text); font-size: 15px; }
-    header { background: var(--card); border-bottom: 1px solid var(--line); padding: 12px 20px; display: flex;
-             align-items: baseline; gap: 16px; flex-wrap: wrap; }
-    h1 { font-size: 20px; margin: 0; }
-    #stats { color: var(--red); }
-    header nav { margin-inline-start: auto; display: flex; gap: 16px; }
-    header a { color: var(--blue); text-decoration: none; }
-    main { max-width: 1000px; margin: 0 auto; padding: 16px 20px 40px; }
-    .panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
-             display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-bottom: 12px; }
-    .panel h2 { width: 100%; margin: 0; font-size: 16px; }
-    .panel p { width: 100%; margin: 0; color: var(--muted); font-size: 13px; }
-    label { display: flex; align-items: center; gap: 6px; color: var(--muted); }
-    input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--text); }
-    input[type=number] { width: 80px; }
-    button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 5px 12px; }
-    button:hover:not(:disabled) { background: #eef2f7; }
-    button:disabled { opacity: .45; cursor: default; }
-    button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
-    button.primary:hover:not(:disabled) { background: #1d4ed8; }
-    code { direction: ltr; unicode-bidi: isolate; font-size: 13px; }
-    .count { color: var(--text) !important; }
-    .hint { color: var(--muted); font-size: 14px; }
-    .hint.ok { color: var(--green); } .hint.error { color: var(--red); }
-    .checks { width: 100%; display: flex; flex-wrap: wrap; gap: 4px 14px; }
-    .checks label { font-size: 14px; color: var(--text); }
-    .checks .n { color: var(--muted); font-size: 12px; }
-    #output { position: relative; }
-    #output[hidden] { display: none; }
-    #output-title { color: var(--muted); font-size: 13px; margin-bottom: 4px; }
-    #log { margin: 0; padding: 6px 8px; max-height: 420px; overflow: auto; background: #f8fafc; border: 1px solid var(--line);
-           border-radius: 6px; font-size: 12px; direction: ltr; text-align: left; white-space: pre-wrap; }
-    #log-close { position: absolute; top: 26px; right: 6px; padding: 0 6px; font-size: 12px; line-height: 1.6; }
+    html, body { height: 100%; }
+    body { margin: 0; font: 14px/1.45 Inter, "Segoe UI", system-ui, -apple-system, Arial, sans-serif; color: var(--text); background: var(--bg);
+           display: flex; flex-direction: column; }
+    button, input, select { font: inherit; color: inherit; }
+    [dir=auto], .he { unicode-bidi: plaintext; }
+
+    /* Top bar */
+    .topbar { display: flex; align-items: center; gap: 14px; padding: 10px 20px; }
+    .topbar h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
+    .topbar h1 span { color: var(--faint); font-weight: 500; }
+    .topbar nav { margin-left: auto; display: flex; gap: 6px; }
+    .topbar nav a { color: var(--muted); text-decoration: none; padding: 5px 10px; border-radius: 7px; }
+    .topbar nav a:hover { background: #fff; color: var(--text); }
+    .conn { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+    .conn i { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+    .conn.ok i { background: var(--green); } .conn.down i { background: var(--red); } .conn.down { color: var(--red); }
+
+    /* The three panes */
+    .window { flex: 1; min-height: 0; margin: 0 20px 20px; display: grid; grid-template-columns: 320px minmax(400px, 1fr) minmax(360px, 440px);
+              background: var(--pane); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
+    .pane { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+    .pane:last-child { border-right: 0; }
+    .pane-head { display: flex; align-items: center; gap: 10px; padding: 0 16px; height: 54px; border-bottom: 1px solid var(--line); flex: none; }
+    .pane-head h2 { margin: 0; font-size: 13px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+    .pane-head .spacer { flex: 1; }
+    .pane-body { flex: 1; overflow: auto; min-height: 0; }
+    .pane-foot { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--line); flex: none; min-height: 56px; }
+    .chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; background: #f0f2f5; color: var(--muted);
+            font-size: 12px; white-space: nowrap; }
+    .chip.blue { background: var(--blue-soft); color: var(--blue); } .chip.green { background: var(--green-soft); color: var(--green); }
+    .chip.red { background: var(--red-soft); color: var(--red); } .chip.amber { background: var(--amber-soft); color: var(--amber); }
+
+    .btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line-strong); background: #fff; border-radius: 8px;
+           padding: 6px 12px; cursor: pointer; white-space: nowrap; text-decoration: none; color: var(--text); }
+    .btn:hover:not(:disabled) { background: #f5f7fa; }
+    .btn:disabled { opacity: .45; cursor: default; }
+    .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 600; padding: 8px 16px; }
+    .btn.primary:hover:not(:disabled) { background: #245bc4; }
+    .btn.danger { background: var(--red); border-color: var(--red); color: #fff; font-weight: 600; padding: 8px 16px; }
+    .btn.danger:hover { background: #bb2f2f; }
+    .btn.small { padding: 3px 9px; font-size: 12px; }
+    .btn .count { background: rgba(255, 255, 255, .22); border-radius: 999px; padding: 0 7px; font-size: 12px; font-weight: 500; }
+
+    /* 1. Tools */
+    .search { margin: 14px 16px 10px; position: relative; }
+    .search input { width: 100%; padding: 8px 12px 8px 34px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; }
+    .search input:focus, .field input:focus, .field select:focus { outline: 3px solid var(--blue-soft); border-color: var(--blue); }
+    .search::before { content: "⌕"; position: absolute; left: 12px; top: 50%; transform: translateY(-52%); color: var(--faint); font-size: 17px; }
+    .search kbd { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); font: 11px inherit; color: var(--faint);
+                  border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; }
+    .filters { display: flex; gap: 6px; padding: 0 16px 12px; border-bottom: 1px solid var(--line); }
+    .filters button { border: 1px solid var(--line-strong); background: #fff; border-radius: 999px; padding: 2px 12px; cursor: pointer; font-size: 13px; }
+    .filters button[aria-pressed=true] { background: #e9edf3; border-color: #b9c3cf; font-weight: 600; }
+    .tool-list { list-style: none; margin: 0; padding: 0; }
+    .tool-item { display: grid; grid-template-columns: 38px 1fr; gap: 12px; align-items: start; padding: 13px 16px; border-bottom: 1px solid var(--line);
+                 cursor: pointer; position: relative; }
+    .tool-item:hover { background: #f8fafc; }
+    .tool-item[aria-selected=true] { background: var(--blue-soft); }
+    .tool-item[aria-selected=true]::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--blue); }
+    .tool-icon { width: 38px; height: 38px; border-radius: 9px; background: #eef2f7; display: grid; place-items: center; font-size: 19px; }
+    .tool-name { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    .tool-name .dot { margin-left: auto; }
+    .tool-desc { color: var(--muted); font-size: 12.5px; }
+    .tool-foot { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
+    .tool-metric { color: var(--text); font-size: 12px; }
+    .tool-foot .chip { margin-left: auto; font-size: 11px; padding: 1px 8px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #cfd5dd; }
+    .dot.running { background: var(--blue); box-shadow: 0 0 0 4px var(--blue-soft); animation: pulse 1.2s infinite; }
+    .dot.done { background: var(--green); } .dot.error { background: var(--red); } .dot.stopped { background: var(--amber); }
+    @keyframes pulse { 50% { box-shadow: 0 0 0 7px transparent; } }
+    .empty { padding: 24px 16px; color: var(--muted); text-align: center; }
+
+    /* 2. Run */
+    .stage { padding: 18px 20px 24px; }
+    .stage-title { display: flex; gap: 14px; align-items: flex-start; }
+    .stage-title .tool-icon { width: 46px; height: 46px; font-size: 23px; }
+    .stage-title h3 { margin: 0 0 2px; font-size: 18px; letter-spacing: -.01em; }
+    .stage-title p { margin: 0; color: var(--muted); }
+    .label { margin: 22px 0 8px; font-size: 12px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+    details.section { border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 10px; background: #fff; }
+    details.section > summary { list-style: none; cursor: pointer; padding: 11px 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    details.section > summary::-webkit-details-marker { display: none; }
+    details.section > summary::before { content: "▸"; color: var(--faint); transition: transform .15s; }
+    details.section[open] > summary::before { transform: rotate(90deg); }
+    details.section > summary { white-space: nowrap; }
+    details.section > summary .peek { flex: 1; min-width: 0; font-weight: 400; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .section-body { padding: 4px 14px 14px; }
+    .fields { display: grid; grid-template-columns: max-content 1fr; gap: 10px 14px; align-items: center; }
+    .fields > label { color: var(--muted); text-align: right; }
+    .field { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .field input[type=number], .field select { border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 10px; background: #fff; }
+    .field input[type=number] { width: 92px; }
+    .field select { min-width: 260px; }
+    .field .hint { color: var(--faint); font-size: 12.5px; }
+    .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
+    .seg button { border: 0; background: #fff; padding: 6px 12px; cursor: pointer; border-right: 1px solid var(--line); }
+    .seg button:last-child { border-right: 0; }
+    .seg button[aria-pressed=true] { background: var(--blue-soft); color: var(--blue); font-weight: 600; }
+    .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text); }
+    .switch input { appearance: none; width: 34px; height: 20px; border-radius: 999px; background: #cfd5dd; position: relative; cursor: pointer; margin: 0;
+                    transition: background .15s; flex: none; }
+    .switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff;
+                           box-shadow: 0 1px 2px rgba(0, 0, 0, .2); transition: left .15s; }
+    .switch input:checked { background: var(--blue); }
+    .switch input:checked::after { left: 16px; }
+    .switch small { color: var(--faint); }
+    .cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; direction: rtl; }
+    .cats label { display: flex; align-items: center; gap: 6px; padding: 3px 0; cursor: pointer; }
+    .cats .n { color: var(--faint); font-size: 12px; }
+    .cats-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; color: var(--muted); font-size: 12.5px; }
+    .puzzles { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; width: 100%; }
+    .puzzles li { display: flex; align-items: center; gap: 10px; }
+    .pz-name { font-variant-numeric: tabular-nums; font-weight: 500; }
+    code.path { background: #f0f2f5; border-radius: 6px; padding: 3px 8px; font: 12.5px ui-monospace, Menlo, Consolas, monospace; }
+    .cmd { display: flex; gap: 8px; align-items: flex-start; }
+    .cmd code { flex: 1; display: block; background: #0f1720; color: #d8e1ec; border-radius: 8px; padding: 10px 12px; font: 12.5px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+                white-space: pre-wrap; word-break: break-all; }
+    .note { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+    .note:last-child { margin-bottom: 0; }
+    .stage-foot-note { color: var(--faint); font-size: 12.5px; margin-left: auto; }
+
+    /* 3. Output */
+    .runs { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+    .run { border: 1px solid var(--line); border-radius: var(--radius); background: #fff; padding: 12px 14px; }
+    .run.live { border-color: #b9d0f7; background: #f7faff; box-shadow: 0 0 0 3px var(--blue-soft); }
+    .run-head { display: flex; align-items: center; gap: 10px; }
+    .run-head .name { font-weight: 600; }
+    .run-head .time { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .status-icon { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; color: #fff; flex: none; }
+    .status-icon.done { background: var(--green); } .status-icon.error { background: var(--red); } .status-icon.stopped { background: var(--amber); }
+    .status-icon.running { border: 2.5px solid var(--blue-soft); border-top-color: var(--blue); animation: spin .8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .run-opts { color: var(--muted); font-size: 12.5px; margin: 4px 0 0 30px; }
+    .bar { height: 7px; border-radius: 999px; background: #e3e9f2; overflow: hidden; margin: 12px 0 6px; }
+    .bar i { display: block; height: 100%; background: var(--blue); border-radius: inherit; transition: width .4s; }
+    .bar.indeterminate i { width: 35% !important; animation: slide 1.3s ease-in-out infinite; }
+    @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+    .run-line { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12.5px; }
+    .run-line .btn { margin-left: auto; }
+    .run-result { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    details.log { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fafbfc; }
+    details.log > summary { list-style: none; cursor: pointer; padding: 6px 10px; font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+    details.log > summary::-webkit-details-marker { display: none; }
+    details.log > summary::before { content: "▸"; transition: transform .15s; }
+    details.log[open] > summary::before { transform: rotate(90deg); }
+    details.log > summary .btn { margin-left: auto; }
+    details.log pre { margin: 0; padding: 8px 10px; border-top: 1px solid var(--line); max-height: 320px; overflow: auto; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
+                      white-space: pre-wrap; unicode-bidi: plaintext; }
+    .placeholder { color: var(--muted); text-align: center; padding: 40px 20px; }
+    .placeholder big { display: block; font-size: 28px; margin-bottom: 6px; }
+
+    @media (max-width: 1100px) {
+      .window { grid-template-columns: 1fr; overflow: auto; }
+      .pane { border-right: 0; border-bottom: 1px solid var(--line); }
+      .pane-body { overflow: visible; }
+    }
   </style>
 </head>
 <body>
-  <header>
-    <h1>🛠 כלים</h1>
-    <span id="stats"></span>
-    <nav><a href="../manage/collection.html">📚 האוסף</a><a href="../puzzle/">→ לתשבץ</a></nav>
+  <header class="topbar">
+    <h1>🛠 Tools <span>· BlankCrossword</span></h1>
+    <span id="conn" class="conn" role="status"><i></i><span>Connecting to the helper…</span></span>
+    <nav><a href="../manage/collection.html">📚 Collection</a><a href="../manage/candidates.html">🧭 Candidates</a><a href="../puzzle/">Puzzle →</a></nav>
   </header>
-  <main>
-    <form class="panel tool" data-tool="hints" autocomplete="off">
-      <h2>💡 רמזים מוכנים</h2>
-      <p>Claude כותב לכל זוג רמז עקיף ורמז ישיר, לפי <code>docs/prompts/hints.md</code>. השחקן רואה אותם בכפתור 💡 בתשבץ. <span id="hints-pending" class="count"></span></p>
-      <label>כמה <input id="hints-count" type="number" min="1" max="10000" value="50"></label>
-      <label>מודל <select id="hints-model"><option value="sonnet">Sonnet (ברירת מחדל)</option><option value="opus">Opus (יקר יותר)</option><option value="haiku">Haiku (זול)</option></select></label>
-      <label title="זוגות אקראיים במקום לפי סדר האוסף"><input id="hints-random" type="checkbox"> אקראי</label>
-      <label title="גם זוגות שכבר יש להם רמזים (כותב מחדש)"><input id="hints-redo" type="checkbox"> לכתוב מחדש</label>
-      <button type="submit" class="run primary" data-tool="hints">▶ הרץ</button>
-      <p>כ־50 זוגות בכל קריאה ל־Claude; מה שנכתב נשמר מיד, כך שעצירה לא מאבדת דבר. המחיר מופיע בסוף.</p>
-    </form>
 
-    <form class="panel tool" data-tool="review" autocomplete="off">
-      <h2>🔤 הצעות כתיב</h2>
-      <p>בודק את התשובות באוסף מול ויקיפדיה ומציע כתיב (רווח, גרש, אות סופית), בלי Claude ובלי עלות. התוצאות ב־📚: מצב → הצעות כתיב. <span id="review-current" class="count"></span></p>
-      <button type="submit" class="run primary" data-tool="review">▶ הרץ</button>
-      <p>בדרך כלל כמה שניות; בפעם הראשונה, או כשיש צירופים חדשים לספור, כמה דקות.</p>
-    </form>
-
-    <form class="panel tool" data-tool="wikipedia" autocomplete="off">
-      <h2>📥 ערכים מוויקיפדיה (לאזור ההמתנה)</h2>
-      <p>בוחר ערכים ידועים מהקטגוריה, ו־Claude כותב להם הגדרות (לפי <code>docs/prompts/wikipedia.md</code>) או דוחה אותם. התוצאות ממתינות לסקירה ב־<a href="../manage/collection.html#waiting">📚 ← 📥 ממתינים מוויקיפדיה</a>. אותה הרצה כמו בטופס שם.</p>
-      <label>קטגוריה <select id="wiki-category"></select></label>
-      <label>כמה <input id="wiki-count" type="number" min="1" max="200" value="50"></label>
-      <label>אורך עד <input id="wiki-maxlen" type="number" min="7" max="12" value="7" title="התשובה הארוכה ביותר, באותיות"></label>
-      <label>מילים <input id="wiki-words" type="number" min="1" max="3" value="1" title="שמות ערכים של עד כמה מילים (ים המלח: 2)"></label>
-      <button type="submit" class="run primary" data-tool="wikipedia">▶ הרץ</button>
-      <p>בסוגריים: כמה ערכים נותרו בקטגוריה לפי האורך ומספר המילים. כ־50 ערכים בכל קריאה ל־Claude, נשמר אחרי כל אחת; המחיר מופיע בסוף.</p>
-    </form>
-
-    <form class="panel tool" data-tool="wikidata" autocomplete="off">
-      <h2>🧭 מועמדים מוויקינתונים</h2>
-      <p>מוריד מוויקינתונים את הפריטים לכל קטגוריה, הידועים ביותר קודם, לדף 🧭 מועמדים. בלי Claude ובלי עלות; כל הקטגוריות כ־10 דקות. ההחלטות שכבר קיבלת ב־🧭 נשמרות. בסוגריים: כמה מועמדים יש כעת.</p>
-      <div id="wikidata-categories" class="checks"></div>
-      <label><input id="wikidata-all" type="checkbox" checked> כל הקטגוריות</label>
-      <button type="submit" class="run primary" data-tool="wikidata">▶ הרץ</button>
-      <p>נשמר אחרי כל קטגוריה, כך שעצירה שומרת את מה שהסתיים; קטגוריות שלא נבחרו נשארות כפי שהן.</p>
-    </form>
-
-    <div class="panel">
-      <h2>פלט</h2>
-      <span id="summary" class="hint">הרצה אחת בכל פעם (כולל ▶ ב־📚 ← ממתינים מוויקיפדיה).</span>
-      <div id="output" hidden style="width: 100%">
-        <div id="output-title"></div>
-        <button type="button" id="log-close" title="סגירת הפלט (ההרצה, אם פועלת, ממשיכה)" aria-label="סגירת הפלט">✖</button>
-        <pre id="log"></pre>
+  <div class="window">
+    <!-- 1. The tools -->
+    <section class="pane" aria-labelledby="h-tools">
+      <div class="pane-head"><h2 id="h-tools">1. Tools</h2><span class="spacer"></span><span class="chip" id="tool-count"></span></div>
+      <div class="search"><input id="search" type="search" placeholder="Search tools" aria-label="Search tools"><kbd>Ctrl K</kbd></div>
+      <div class="filters" role="group" aria-label="Filter">
+        <button type="button" data-filter="all" aria-pressed="true">All</button>
+        <button type="button" data-filter="claude" aria-pressed="false">Claude</button>
+        <button type="button" data-filter="free" aria-pressed="false">Free</button>
       </div>
-    </div>
-  </main>
-  <script src="tools.js?v=c63790be"></script>
+      <div class="pane-body"><ul class="tool-list" id="tool-list" role="listbox" aria-label="Tools"></ul></div>
+      <div class="pane-foot"><span class="chip" id="foot-tools">One run at a time</span></div>
+    </section>
+
+    <!-- 2. Run the selected tool -->
+    <section class="pane" aria-labelledby="h-stage">
+      <div class="pane-head"><h2 id="h-stage">2. Run</h2><span class="spacer"></span><span class="chip" id="stage-kind"></span></div>
+      <div class="pane-body"><form class="stage" id="stage" autocomplete="off"></form></div>
+      <div class="pane-foot">
+        <button type="submit" form="stage" class="btn primary" id="run-btn">▶ Run</button>
+        <span class="stage-foot-note" id="run-note">Ctrl Enter</span>
+      </div>
+    </section>
+
+    <!-- 3. Output -->
+    <section class="pane" aria-labelledby="h-output">
+      <div class="pane-head">
+        <h2 id="h-output">3. Output</h2><span class="spacer"></span>
+        <button type="button" class="btn small" id="copy-log" title="Copy the current run's output">Copy log</button>
+        <button type="button" class="btn small" id="clear" title="Hide the earlier runs (the helper keeps the last 8)">Clear</button>
+      </div>
+      <div class="pane-body"><div class="runs" id="runs" aria-live="polite"></div></div>
+      <div class="pane-foot"><span class="chip" id="foot-output">Idle</span></div>
+    </section>
+  </div>
+
+  <script src="tools.js?v=7dac5b4a"></script>
 </body>
 </html>

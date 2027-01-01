@@ -171,7 +171,7 @@ def write_hints(rows, run, batch=50, path=None, log=print):
                 index[k] = {'answer': r['answer'], 'clue': k[1], 'nudge': nudge, 'hint': hint, 'date': today}
             write(index, path)
         written += good
-        log(f'  batch {start // batch + 1}: {len(good)} of {len(part)} written, ${cost or 0:.3f}')
+        log(f'  batch {start // batch + 1} of {(len(rows) + batch - 1) // batch}: {len(good)} of {len(part)} written, ${cost or 0:.3f}')
     return written, failed, total
 
 

@@ -220,10 +220,16 @@ class TestServer(unittest.TestCase):
                 self.assertTrue(self.post('/collection', {'action': 'stop'})[1]['stopped'])
                 p = wait_end()
                 self.assertEqual((p['status'], p['summary']), ('stopped', 'result: suggested 0, rejected 0, stopped'))
+                # The earlier run is kept, with its log; the current one has its elapsed time
+                self.assertEqual([(h['tool'], h['status']) for h in p['history']], [('wikipedia', 'done')])
+                self.assertGreater(p['seconds'], 0)
+                log = self.post('/collection', {'action': 'run_log', 'index': 0})[1]['lines']
+                self.assertEqual(log[-1], 'result: suggested 3, rejected 1, cost $0.01')
+                self.assertEqual(self.post('/collection', {'action': 'run_log', 'index': 5})[0], 409)
 
                 # 🛠 the tools page: write-hints and review-answers, through the same runner
-                saved_tools = (server.HINTS_TOOL, server.REVIEW_TOOL, server.WIKIDATA_TOOL)
-                server.HINTS_TOOL = server.REVIEW_TOOL = server.WIKIDATA_TOOL = server.WIKI_TOOL
+                saved_tools = (server.HINTS_TOOL, server.REVIEW_TOOL, server.WIKIDATA_TOOL, server.BUILD_TOOL)
+                server.HINTS_TOOL = server.REVIEW_TOOL = server.WIKIDATA_TOOL = server.BUILD_TOOL = server.WIKI_TOOL
                 try:
                     hints = {'action': 'run', 'tool': 'hints', 'count': 2, 'model': 'sonnet', 'random': True, 'redo': False}
                     for bad in ({'model': 'gpt'}, {'count': 0}, {'count': '2'}, {'random': 'yes'}):
@@ -246,8 +252,14 @@ class TestServer(unittest.TestCase):
                     p = wait_end()
                     self.assertEqual(p['tool'], 'wikidata')
                     self.assertEqual(p['options'], {'only': ['ערים', 'הרים']})          # the script's order, once each
+                    self.assertEqual(self.post('/collection', {'action': 'run', 'tool': 'newspaper', 'include_unfinished': 'yes'})[0], 409)
+                    self.post('/collection', {'action': 'run', 'tool': 'newspaper', 'include_unfinished': True})
+                    p = wait_end()
+                    self.assertEqual(p['tool'], 'newspaper')
+                    self.assertIn('args: --include-unfinished', '\n'.join(p['lines']))
+                    self.assertIn('new', tools['newspaper'])
                 finally:
-                    server.HINTS_TOOL, server.REVIEW_TOOL, server.WIKIDATA_TOOL = saved_tools
+                    server.HINTS_TOOL, server.REVIEW_TOOL, server.WIKIDATA_TOOL, server.BUILD_TOOL = saved_tools
             finally:
                 server.WIKI_TOOL, W.SOURCE = saved
 

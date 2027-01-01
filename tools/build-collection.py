@@ -48,7 +48,13 @@ def main():
     sources = collections.Counter(r['source'] for r in rows)
     print(f'collection: {len(answers)} answers, {len(rows)} pairs ('
           + ', '.join(f'{s} {n}' for s, n in sources.most_common()) + ')')
+    print(f'result: puzzles {len(imported)}, pairs {sum(n for _, n in imported)}, waiting {len(waiting)}')
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print('\nstopped; nothing was imported', flush=True)
+        print('result: stopped', flush=True)
+        sys.exit(130)

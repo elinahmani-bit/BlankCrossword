@@ -192,6 +192,7 @@ def ask_claude(clue, pattern, anchor, lengths):
 WIKI_TOOL = os.path.join(APP_DIR, 'tools', 'add-wikipedia.py')
 HINTS_TOOL = os.path.join(APP_DIR, 'tools', 'write-hints.py')
 REVIEW_TOOL = os.path.join(APP_DIR, 'tools', 'review-answers.py')
+BUILD_TOOL = os.path.join(APP_DIR, 'tools', 'build-collection.py')
 WIKIDATA_TOOL = os.path.join(APP_DIR, 'tools', 'wikidata-download.py')      # what ▶ runs (tests swap it)
 WIKIDATA_SCRIPT = os.path.join(APP_DIR, 'tools', 'wikidata-download.py')    # where its categories are listed
 
@@ -218,7 +219,10 @@ class ToolRun:
         self.tool = ''              # wikipedia | hints | review
         self.stop_asked = False
         self.started = ''           # 'YYYY-MM-DD HH:MM', to mark the run's items as new
+        self.started_at = 0.0       # time.time() at the start, and at the end (for the elapsed time)
+        self.ended_at = 0.0
         self.options = {}
+        self.history = []           # the earlier runs, newest first (🛠's output pane), at most HISTORY
 
     def start(self, category, count, max_len, words):
         """add-wikipedia --preview (the 📥 view's form)"""
@@ -239,8 +243,11 @@ class ToolRun:
                                          # A helper started in the background ignores Ctrl+C, and so would the
                                          # tool; with the default restored, ⏹ (SIGINT) stops it as Ctrl+C does
                                          preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+            if self.status != 'idle':
+                self._archive()
             self.lines = [title]
             self.status = 'running'
+            self.started_at, self.ended_at = time.time(), 0.0
             self.tool = tool
             self.stop_asked = False
             self.started = time.strftime('%Y-%m-%d %H:%M')
@@ -260,6 +267,7 @@ class ToolRun:
             if self.status == 'running':
                 stopped = code in (130, -signal.SIGINT) or (self.stop_asked and code != 0)
                 self.status = 'done' if code == 0 else 'stopped' if stopped else 'error'
+                self.ended_at = time.time()
 
     def stop(self):
         with self.lock:
@@ -269,11 +277,31 @@ class ToolRun:
             self.proc.send_signal(signal.SIGINT)
             return True
 
+    HISTORY = 8
+
+    def _summary(self):
+        return next((l for l in reversed(self.lines) if l.startswith('result: ')), '')
+
+    def _archive(self):
+        """The finished run into the history (its log too, up to 2,000 lines)."""
+        self.history.insert(0, {'tool': self.tool, 'status': self.status, 'started': self.started, 'started_at': self.started_at,
+                                'seconds': round((self.ended_at or time.time()) - self.started_at, 1),
+                                'summary': self._summary(), 'options': self.options, 'lines': self.lines[-2000:]})
+        del self.history[self.HISTORY:]
+
     def progress(self, since=0):
         with self.lock:
-            summary = next((l for l in reversed(self.lines) if l.startswith('result: ')), '')
+            end = self.ended_at or time.time()
             return {'status': self.status, 'tool': self.tool, 'lines': self.lines[since:], 'total': len(self.lines),
-                    'started': self.started, 'options': self.options, 'summary': summary}
+                    'started': self.started, 'started_at': self.started_at, 'options': self.options, 'summary': self._summary(),
+                    'seconds': round(end - self.started_at, 1) if self.started_at else 0,
+                    'history': [{k: v for k, v in h.items() if k != 'lines'} for h in self.history]}
+
+    def past_log(self, index):
+        with self.lock:
+            if not 0 <= index < len(self.history):
+                raise gen_collection.EditError('ההרצה כבר לא שמורה')
+            return self.history[index]['lines']
 
 
 _tool_run = ToolRun()
@@ -653,15 +681,27 @@ class Handler(BaseHTTPRequestHandler):
                 _tool_run.start_tool('wikidata', args, '▶ מועמדים מוויקינתונים · ' + (', '.join(only) if only else 'כל הקטגוריות'),
                                      {'only': only})
                 result = _tool_run.progress()
+            elif action == 'run' and req.get('tool') == 'newspaper':                # 🛠 build-collection (solved puzzles)
+                unfinished = req.get('include_unfinished', False)
+                if not isinstance(unfinished, bool):
+                    raise C.EditError('ערך לא תקין')
+                _tool_run.start_tool('newspaper', [BUILD_TOOL] + ['--include-unfinished'] * unfinished,
+                                     '▶ ייבוא תשבצים פתורים' + (' · גם לא גמורים' if unfinished else ''),
+                                     {'include_unfinished': unfinished})
+                result = _tool_run.progress()
             elif action == 'run':
                 raise C.EditError('כלי לא מוכר')
             elif action == 'tools':        # 🛠 the tools page: what each tool would work on
                 rows = C.read(C.PATH)
                 pending = len(gen_hints.pending(rows, gen_hints.read()))
                 have = collections.Counter(r['category'] for r in gen_wikidata.read_candidates())
+                done = C.read_imported()
+                new = [{'name': p['name'], 'unsolved': p['unsolved'], 'pairs': len(p['pairs'])}
+                       for p in C.puzzle_files(C.PUZZLES) if p['name'] not in done]
                 self._send(200, {'hints_pending': pending, 'pairs': len(rows),
                                  'suggestions': len(gen_review.current(rows)),
-                                 'wikidata': [{'category': n, 'count': have.get(n, 0)} for n in wikidata_categories()]},
+                                 'wikidata': [{'category': n, 'count': have.get(n, 0)} for n in wikidata_categories()],
+                                 'newspaper': {'folder': C.PUZZLES.replace(os.path.expanduser('~'), '~', 1), 'new': new}},
                            origin)
                 return
             elif action == 'progress':
@@ -669,6 +709,12 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(since, int) or since < 0:
                     raise C.EditError('בקשה לא תקינה')
                 self._send(200, _tool_run.progress(since), origin)
+                return
+            elif action == 'run_log':      # 🛠 an earlier run's output
+                index = req.get('index')
+                if not isinstance(index, int) or isinstance(index, bool):
+                    raise C.EditError('בקשה לא תקינה')
+                self._send(200, {'lines': _tool_run.past_log(index)}, origin)
                 return
             elif action == 'stop':
                 result = {'stopped': _tool_run.stop()}
