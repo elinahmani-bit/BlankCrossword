@@ -1374,6 +1374,72 @@ function revealLetter() {
   setStatus(n ? (black ? '🔤 זה תא שחור' : '🔤 האות נחשפה') : '🔤 התא כבר נכון');
 }
 
+// ----- ✚ A crossing word (generated puzzles) -----
+// The lightest aid: "this word is crossed by the 2nd word of column 7". It
+// tells where the word lies (it passes through that column) without a letter.
+// Each press names the next crossing word; the ones the solver has filled in
+// most come first, since they are the most useful to lean on.
+
+// The solution's words of a line: [{ start, end }] (2+ letters, in order)
+function solutionRuns(kind, line) {
+  const size = kind === 'row' ? COLS : ROWS;
+  const runs = [];
+  let start = -1;
+  for (let p = 0; p <= size; p++) {
+    const letter = p < size && (kind === 'row' ? solutionAt(line, p) : solutionAt(p, line)) !== BLACK_CHAR;
+    if (letter && start < 0) start = p;
+    if (!letter && start >= 0) {
+      if (p - start >= 2) runs.push({ start, end: p });
+      start = -1;
+    }
+  }
+  return runs;
+}
+
+// The words crossing clue k of the line: [{ kind, line, k }]
+function crossingsOf(kind, line, k) {
+  const run = solutionRuns(kind, line)[k];
+  if (!run) return [];
+  const other = kind === 'row' ? 'col' : 'row';
+  const out = [];
+  for (let p = run.start; p < run.end; p++) {
+    const j = solutionRuns(other, p).findIndex((r) => line >= r.start && line < r.end);
+    if (j >= 0) out.push({ kind: other, line: p, k: j, at: line });
+  }
+  return out;
+}
+
+const ORDINALS = ['הראשונה', 'השנייה', 'השלישית', 'הרביעית', 'החמישית', 'השישית'];
+let crossingShown = { key: '', seen: [] };
+
+function revealCrossing() {
+  if (!puzzleExtras.solution) return;
+  const kind = mode === 'row' ? 'row' : 'col';
+  const line = kind === 'row' ? currentRow : currentCol;
+  const k = targetWordIndex(kind, line, lineCells(kind, line), kind === 'row' ? currentCol : currentRow);
+  if (k < 0) { setStatus('✚ בחרו הגדרה ברשימה, או הציבו את הסמן על מילה', true); return; }
+  const crossings = crossingsOf(kind, line, k);
+  if (!crossings.length) { setStatus('✚ אין מילה שחוצה את המילה הזו', true); return; }
+  // Filled letters in the crossing word: the more, the more useful
+  const filled = (x) => {
+    const run = solutionRuns(x.kind, x.line)[x.k];
+    let n = 0;
+    for (let p = run.start; p < run.end; p++) if (cellChar(x.kind === 'row' ? grid[x.line][p] : grid[p][x.line]) !== EMPTY_CHAR) n++;
+    return n;
+  };
+  const key = `${kind}|${line}|${k}`;
+  if (crossingShown.key !== key || crossingShown.seen.length >= crossings.length) crossingShown = { key, seen: [] };
+  const next = crossings.filter((x) => !crossingShown.seen.includes(x.line))
+    .sort((a, b) => filled(b) - filled(a) || a.line - b.line)[0];
+  crossingShown.seen.push(next.line);
+  const entry = (next.kind === 'row' ? parsedDefs.rows : parsedDefs.cols)[next.line];
+  const where = `${next.kind === 'row' ? 'בשורה' : 'בעמודה'} ${entry?.label ?? next.line + 1}`;
+  const clue = entry?.clues?.[next.k];
+  const n = crossingShown.seen.length;
+  const more = crossings.length < 2 ? '' : ` · (${n}/${crossings.length}${n < crossings.length ? ', לחיצה נוספת: עוד אחת' : ''})`;
+  setStatus(`✚ המילה נחצית עם ההגדרה ${ORDINALS[next.k] || `ה-${next.k + 1}`} ${where}${clue ? `: ${clue}` : ''}${more}`);
+}
+
 // ----- 📏 The answer's length and number of words (generated puzzles) -----
 // "4", "2,4" (two words), "2-6" (hyphenated), sent by the helper with the
 // puzzle; for a puzzle generated before that, the length from the solution.
@@ -1515,7 +1581,7 @@ async function sendUnwanted(word) {
 }
 
 function setupSolving() {
-  const actions = { 'check-btn': checkPuzzle, 'reveal-length-btn': revealSelectedShape, 'reveal-letter-btn': revealLetter, 'reveal-word-btn': revealWord };
+  const actions = { 'check-btn': checkPuzzle, 'reveal-crossing-btn': revealCrossing, 'reveal-length-btn': revealSelectedShape, 'reveal-letter-btn': revealLetter, 'reveal-word-btn': revealWord };
   for (const [id, action] of Object.entries(actions)) {
     document.getElementById(id).addEventListener('click', () => {
       action();
@@ -2536,7 +2602,7 @@ function renderHint() {
     if (hint.level >= 2) lines.push(`💡💡 ${strong}`);
     lines.push(hint.level < 2
       ? 'לחיצה נוספת על 💡 = רמז חזק יותר (1/2)'
-      : 'עוד עזרה: 📏 אורך · 🔤 גלה אות · 📖 גלה מילה');
+      : 'עוד עזרה: ✚ חוצה · 📏 אורך · 🔤 גלה אות · 📖 גלה מילה');
     showHint({ title, text: lines.join('\n') });
     return;
   }

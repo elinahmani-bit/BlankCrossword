@@ -174,7 +174,7 @@ The collection file itself keeps every answer; the helper drops the listed words
 To bring a word back, delete its line from the list, then restart the helper.
 
 ### Prepared hints (💡 in generated puzzles)
-Each pair can have two hints written in advance by Claude, so 💡 in a 🎲 puzzle answers at once, with no live call: first **💡 a nudge** (the field or kind of answer, up to 5 words), then **💡💡 a stronger hint** from a different angle (up to 10 words). After those the hint box points to 📏, 🔤 and 📖. A clue without prepared hints falls back to the live 💡; newspaper puzzles always use the live one.
+Each pair can have two hints written in advance by Claude, so 💡 in a 🎲 puzzle answers at once, with no live call: first **💡 a nudge** (the field or kind of answer, up to 5 words), then **💡💡 a stronger hint** from a different angle (up to 10 words). After those the hint box points to ✚, 📏, 🔤 and 📖. A clue without prepared hints falls back to the live 💡; newspaper puzzles always use the live one.
 
 ```bash
 python3 tools/write-hints.py --count 50 --random   # a sample, to check the hints and the cost
@@ -223,7 +223,7 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | Task | Steps |
 |---|---|
 | **First setup** (or a new computer) | copy `data/` from the old computer (the collection, with your edits, lives only there), or start fresh with `tools/build.sh` → `helper/startHint.sh` |
-| **Generate a puzzle** | `helper/startHint.sh` → open http://127.0.0.1:8765 → 🎲 צור תשבץ (a few seconds) → Ctrl+S to keep it, including its solution. Hovering over a clue shows its source (תשבץ and the puzzle's date, ויקיפדיה, ויקינתונים and the category, נוסף ידנית), never a name that could give the answer away. **📏** (after the active clue, the "📏 אורך" button, or Ctrl+I) reveals the answer's length and words, printed-crossword style after the clue: (4), (2,4), (2-6); the helper sends each clue's shape from the answer as written in the collection, and it's saved with the puzzle |
+| **Generate a puzzle** | `helper/startHint.sh` → open http://127.0.0.1:8765 → 🎲 צור תשבץ (a few seconds) → Ctrl+S to keep it, including its solution. Hovering over a clue shows its source (תשבץ and the puzzle's date, ויקיפדיה, ויקינתונים and the category, נוסף ידנית), never a name that could give the answer away. **✚ חוצה**, the lightest aid, names a word of the other direction that crosses the selected clue ("נחצית עם ההגדרה השנייה בעמודה 7: …"): it tells where the word lies without giving a letter; each press names another, the ones you filled in most first. **📏** (after the active clue, the "📏 אורך" button, or Ctrl+I) reveals the answer's length and words, printed-crossword style after the clue: (4), (2,4), (2-6); the helper sends each clue's shape from the answer as written in the collection, and it's saved with the puzzle |
 | **Check / reveal** | ✔ בדוק marks wrong cells in red · 🔤 גלה אות · 📖 גלה מילה (undoable) |
 | **Drop a bad answer** | cursor on it → 👎 → confirm |
 | **Add newly solved puzzles** | save them in ~/Insync/Crosswords → `tools/build.sh` (imports only the new ones; no restart needed) |
