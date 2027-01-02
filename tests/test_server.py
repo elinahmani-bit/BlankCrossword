@@ -173,7 +173,18 @@ class TestServer(unittest.TestCase):
                 self.assertEqual((status, data['row']['answer'], data['row']['source']), (200, 'שלום', 'wikipedia'))
                 self.assertEqual(self.post('/collection', {'action': 'adopt', 'answer': 'שלומ', 'clue': 'x'})[0], 409)
                 self.assertEqual(self.post('/collection', {'action': 'reject_waiting', 'answer': 'ספר'})[0], 200)
-                self.assertEqual(self.post('/collection', {'action': 'waiting'})[1]['items'], [])
+                self.assertEqual([x['verdict'] for x in self.post('/collection', {'action': 'waiting'})[1]['items']], ['dismissed'])
+                # 🧭: the Wikipedia item rejected, brought back, adopted; then ↩ needs the article in the source
+                wiki = lambda: {c['word']: c for c in self.post('/collection', {'action': 'candidates'})[1]['candidates']
+                                if c['source'] == 'wikipedia'}
+                self.assertEqual((wiki()['ספר']['status'], wiki()['שלום']['status']), ('rejected', 'added'))
+                self.assertEqual(self.post('/collection', {'action': 'restore_waiting', 'answer': 'ספר'})[0], 200)
+                self.assertEqual(wiki()['ספר']['status'], 'open')
+                self.assertEqual(self.post('/collection', {'action': 'adopt_more', 'title': 'שלום', 'answer': 'שלום',
+                                                           'clue': 'ברכת פגישה'})[0], 200)
+                self.assertEqual(len([p for p in wiki()['שלום']['pairs'] if p['own']]), 2)
+                self.assertEqual(self.post('/collection', {'action': 'adopt_more', 'title': 'אין', 'answer': 'אין', 'clue': 'x'})[0], 409)
+                self.assertEqual(self.post('/collection', {'action': 'return_wikipedia', 'answer': 'שלום', 'clue': 'ברכת פגישה'})[0], 409)
             finally:
                 C.PATH, W.PREVIEW, W.SKIPPED, W.SOURCE = saved
 
@@ -373,10 +384,11 @@ class TestServer(unittest.TestCase):
         import tempfile
         from generator import wikidata as WD
         C, B = server.gen_collection, server.blocklists
-        saved = (C.PATH, B.UNWANTED, WD.CANDIDATES, WD.REJECTED)
+        W = server.gen_wikipedia
+        saved = (C.PATH, B.UNWANTED, WD.CANDIDATES, WD.REJECTED, W.PREVIEW)
         with tempfile.TemporaryDirectory() as tmp:
-            C.PATH, B.UNWANTED, WD.CANDIDATES, WD.REJECTED = (
-                os.path.join(tmp, n) for n in ('c.tsv', 'unwanted-words', 'cand.tsv', 'rej.tsv'))
+            C.PATH, B.UNWANTED, WD.CANDIDATES, WD.REJECTED, W.PREVIEW = (
+                os.path.join(tmp, n) for n in ('c.tsv', 'unwanted-words', 'cand.tsv', 'rej.tsv', 'preview.tsv'))
             try:
                 C.write([{'answer': 'רומא', 'clue': 'בירת איטליה', 'source': 'puzzle', 'where': 'x'},
                          {'answer': 'ביחאווה', 'clue': 'מילה אחרת', 'source': 'puzzle', 'where': 'x'}], C.PATH)
@@ -424,7 +436,7 @@ class TestServer(unittest.TestCase):
                 self.assertNotIn('טירנה', [w for w, _ in words()])
                 self.assertEqual(added()['טירנה'], [('טירן', 'בירה בבלקן', 'wikidata')])
             finally:
-                C.PATH, B.UNWANTED, WD.CANDIDATES, WD.REJECTED = saved
+                C.PATH, B.UNWANTED, WD.CANDIDATES, WD.REJECTED, W.PREVIEW = saved
                 server._words = None
 
     def test_pages_served(self):

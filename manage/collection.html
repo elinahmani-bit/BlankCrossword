@@ -66,21 +66,6 @@
     .suggestion button:hover { background: #fff; border-color: #c9b44a; }
     .edit-hint { display: block; width: 100%; margin-top: 4px; font-size: 13px; }
     .hint-mark { cursor: help; font-size: 12px; }
-    /* 📥 waiting Wikipedia items */
-    body.waiting-view thead { display: none; }
-    .waiting-bar { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
-    .waiting-def { font-size: 12px; color: #6b7280; margin-top: 3px; }
-    .waiting-row a { text-decoration: none; font-size: 12px; }
-    #run-panel { display: none; }
-    body.waiting-view #run-panel { display: flex; }
-    #run-panel input[type=number] { width: 64px; }
-    #run-log { width: 100%; max-height: 180px; overflow: auto; margin: 0; padding: 6px 8px; background: #f8fafc;
-               border: 1px solid var(--line); border-radius: 6px; font-size: 12px; direction: ltr; text-align: left; white-space: pre-wrap; }
-    #run-output { width: 100%; position: relative; }
-    #run-output[hidden] { display: none; }
-    #run-log-close { position: absolute; top: 4px; right: 4px; padding: 0 6px; font-size: 12px; line-height: 1.6; }
-    #run-summary.error { color: var(--red); } #run-summary.ok { color: var(--green); }
-    .tag.new { background: #dcfce7; color: #166534; margin-inline-start: 4px; }
     /* 🧩 להרחבה: one row per clue, its answers, and the suggestions panel */
     body.expand-view thead { display: none; }
     .expand-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -116,7 +101,7 @@
       <h2>חיפוש והוספה</h2>
       <label class="grow">תשובה <input id="new-answer" type="search" placeholder="חיפוש בתשובות, או תשובות להוספה (מופרדות בפסיק)" title="מסנן את הרשימה לפי התשובה בזמן ההקלדה. להוספה: כפי שהתשובה נכתבת (אותיות סופיות, ובמקום הצורך רווח, מקף, גרש או גרשיים: ג'מייקה, צה&quot;ל); כמה תשובות לאותה הגדרה: מפרידים בפסיק"></label>
       <label class="grow">הגדרה <input id="new-clue" type="search" placeholder="חיפוש בהגדרות, או ההגדרה להוספה" title="מסנן את הרשימה לפי ההגדרה בזמן ההקלדה. להוספה: ההגדרה, כמו בעיתון"></label>
-      <button type="submit" class="primary" title="הוספת התשובות שבשדה עם ההגדרה שבשדה (Enter)">➕ הוסף</button>
+      <button type="submit" class="primary" title="הוספת התשובות שבשדה עם ההגדרה שבשדה (Enter)">➕︎ הוסף</button>
       <button type="button" id="clear" title="ניקוי שני השדות: הרשימה כולה">✖ ניקוי</button>
       <button type="button" id="back" hidden title="חזרה לרשימה כפי שהייתה, לשורה שעליה לחצתם פעמיים">↩ חזרה לשורה</button>
       <div class="filter-row">
@@ -135,7 +120,6 @@
         <option value="suggest" id="suggest-option">הצעות כתיב</option>
         <option value="hints" id="hints-option" title="צמדים עם רמזים מוכנים (tools/write-hints.py)">💡 עם רמזים</option>
         <option value="nohints" id="nohints-option" title="צמדים שעוד אין להם רמזים מוכנים">בלי רמזים</option>
-        <option value="waiting" id="waiting-option" title="פריטים מוויקיפדיה שממתינים לסקירה (add-wikipedia.py --preview)">📥 ממתינים מוויקיפדיה</option>
         <option value="expand" title="הגדרות של קטגוריה (עיר ב…, יסוד כימי): הצעות לתשובות נוספות">🧩 להרחבה</option>
       </select></label>
       <label>מיון <select id="sort">
@@ -145,22 +129,7 @@
       </select></label>
         <button type="button" id="legend-btn" aria-expanded="false" aria-controls="legend" title="מקרא הכפתורים">❔</button>
       </div>
-      <div id="legend" class="hint" hidden>השדות מסננים את הרשימה בזמן ההקלדה; ➕ מוסיף את מה שבהם · לחיצה כפולה על שורה מעתיקה אותה לשדות (ואז מוסיפים תשובה אחרי הפסיק או משנים את ההגדרה); ↩ מחזיר לשורה · ✏️ עריכה, גם של הרמזים המוכנים (Enter שומר, Esc מבטל) · 💡 רמזים מוכנים (ריחוף מציג) · 🗑 מחיקה (לחיצה שנייה מאשרת) · 🚫 לא להשתמש בתשובה · ↩ החזרה למועמדים מוויקינתונים · הצעת כתיב: ✔ מחילה, ✖ דוחה · 📥 ממתינים: ✔ אימוץ (Enter), ✖ דחייה · 🧩 להרחבה: 🔎 עוד תשובות, ✔ סיימתי (נבדקה), ↩ ביטול הסימון</div>
-    </form>
-
-    <!-- 📥 ▶ Run add-wikipedia into the waiting area (shown in the waiting view) -->
-    <form class="panel" id="run-panel" autocomplete="off">
-      <h2>▶ הרצה חדשה מוויקיפדיה (לאזור ההמתנה)</h2>
-      <label>קטגוריה <select id="run-category"></select></label>
-      <label>כמה <input id="run-count" type="number" min="1" max="200" value="50"></label>
-      <label>אורך עד <input id="run-maxlen" type="number" min="7" max="12" value="7" title="התשובה הארוכה ביותר, באותיות"></label>
-      <label>מילים <input id="run-words" type="number" min="1" max="3" value="1" title="שמות ערכים של עד כמה מילים (ים המלח: 2)"></label>
-      <button type="submit" id="run-btn" class="primary">▶ הרץ</button>
-      <span id="run-summary" class="hint"></span>
-      <div id="run-output" hidden>
-        <button type="button" id="run-log-close" title="סגירת הפלט (ההרצה, אם פועלת, ממשיכה)" aria-label="סגירת הפלט">✖</button>
-        <pre id="run-log"></pre>
-      </div>
+      <div id="legend" class="hint" hidden>השדות מסננים את הרשימה בזמן ההקלדה; ➕ מוסיף את מה שבהם · לחיצה כפולה על שורה מעתיקה אותה לשדות (ואז מוסיפים תשובה אחרי הפסיק או משנים את ההגדרה); ↩ מחזיר לשורה · ✏️ עריכה, גם של הרמזים המוכנים (Enter שומר, Esc מבטל) · 💡 רמזים מוכנים (ריחוף מציג) · 🗑 מחיקה (לחיצה שנייה מאשרת) · 🚫 לא להשתמש בתשובה · ↩ החזרה למועמדים (🧭) · הצעת כתיב: ✔ מחילה, ✖ דוחה · 🧩 להרחבה: 🔎 עוד תשובות, ✔ סיימתי (נבדקה), ↩ ביטול הסימון</div>
     </form>
 
     <div id="status" role="status" aria-live="polite"></div>
@@ -171,6 +140,6 @@
     </table>
     <button id="more" hidden>הצג עוד</button>
   </main>
-  <script src="collection.js?v=bd98582a"></script>
+  <script src="collection.js?v=836777a0"></script>
 </body>
 </html>

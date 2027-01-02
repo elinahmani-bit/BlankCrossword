@@ -1,10 +1,13 @@
-// Wikidata candidates: hand-pick items into the collection, best known first.
-// ✔ adds the word with the clue as shown (source 'wikidata'); ✖ rejects it for
-// good (data/wikidata-rejected.tsv), undone from the "rejected" view. Accepted
-// items move to the "added" view: ✔ there adds another clue, ↩ returns the
-// pair. A word the collection already has (another meaning: קוק, ההר) shows
-// its pairs under the description; see wikidata.candidates. Through
-// the local helper (hint-server.py, POST /collection); see generator/wikidata.py.
+// 🧭 Candidates: hand-pick items into the collection, best known first, from
+// two sources. Wikidata items (tools/wikidata-download.py; the clue is their
+// description) and Wikipedia ones (tools/add-wikipedia.py --preview; the clue
+// is Claude's, the article's definition under it). ✔ adds the word with the
+// clue as shown; ✖ rejects it (not offered again), undone from the "rejected"
+// view, which also has the items Claude rejected. Added items move to the
+// "added" view: ✔ there adds another clue, ↩ returns the pair. A word the
+// collection already has (another meaning: קוק, ההר) shows its pairs under the
+// clue. Through the local helper (helper/hint-server.py, POST /collection); see
+// helper/generator/wikidata.py and wikipedia.py (review_items).
 'use strict';
 
 const API = location.protocol === 'http:' && location.port && location.port !== '8000'
@@ -14,13 +17,16 @@ const FINALS = { 'ם': 'מ', 'ן': 'נ', 'ץ': 'צ', 'ף': 'פ', 'ך': 'כ' };
 const gridForm = (s) => s.replace(/[^א-ת]/g, '').replace(/[םןץףך]/g, (c) => FINALS[c]);
 
 const $ = (id) => document.getElementById(id);
-let all = [];        // every candidate: { word, answer, category, description, sitelinks, freq, fame,
-                     //   status: 'open' | 'added' | 'rejected', pairs: [{answer, clue, source, own}] }
+let all = [];        // every candidate: { source: 'wikidata' | 'wikipedia', id, word, answer, category, description,
+                     //   definition, reason, sitelinks, freq, fame, status: 'open' | 'added' | 'rejected',
+                     //   pairs: [{answer, clue, source, own}], key (Wikipedia: the waiting item), date }
+let newSince = '';   // the last Wikipedia run's start: its items are "חדש"
 let list = [];       // the ones shown, in order
 let shown = PAGE;
 let current = 0;     // index in list of the highlighted row
-const clues = new Map();   // word → the clue as edited (kept while the page is open)
-const answers = new Map(); // word → the answer as edited (נחל שורק → שורק)
+const clues = new Map();   // id → the clue as edited (kept while the page is open)
+const answers = new Map(); // id → the answer as edited (נחל שורק → שורק, הנגב → נגב)
+const isNew = (c) => c.source === 'wikipedia' && c.status === 'open' && newSince && c.date >= newSince;
 
 async function api(body) {
   const res = await fetch(API, {
@@ -36,16 +42,22 @@ function setStatus(text, kind = '') {
   $('status').className = kind;
 }
 
+async function fetchAll() {
+  const data = await api({ action: 'candidates' });
+  all = data.candidates;
+  newSince = data.new_since || '';
+}
+
 async function load() {
   try {
-    all = (await api({ action: 'candidates' })).candidates;
+    await fetchAll();
   } catch (e) {
     $('stats').textContent = '';
-    setStatus(`לא ניתן לטעון: ${e.message}. ודאו שהעוזר המקומי פועל (helper/startHint.sh) ושהורץ tools/wikidata-download.py`, 'error');
+    setStatus(`לא ניתן לטעון: ${e.message}. ודאו שהעוזר המקומי פועל (helper/startHint.sh)`, 'error');
     return;
   }
   if (!all.length) {
-    setStatus('אין מועמדים: הריצו python3 tools/wikidata-download.py', 'error');
+    setStatus('אין מועמדים: הריצו את ההורדה מוויקינתונים או ערכים מוויקיפדיה (🛠 כלים)', 'error');
     return;
   }
   fillCategories();
@@ -60,8 +72,8 @@ function saveState() {
   const c = list[current];
   try {
     sessionStorage.setItem(STATE_KEY, JSON.stringify({
-      category: $('category').value, view: $('view').value, q: $('q').value, minFame: $('min-fame').value,
-      shown, current: c ? [c.word, c.category] : null, scroll: window.scrollY,
+      source: $('source').value, category: $('category').value, view: $('view').value, q: $('q').value, minFame: $('min-fame').value,
+      shown, current: c ? c.id : null, scroll: window.scrollY,
     }));
   } catch { /* storage unavailable: start fresh next time */ }
 }
@@ -69,7 +81,13 @@ function saveState() {
 function restoreState() {
   let st = null;
   try { st = JSON.parse(sessionStorage.getItem(STATE_KEY)); } catch { /* ignore */ }
+  // candidates.html#wikipedia (from 🛠 Tools, after a run): the Wikipedia items to review, new first
+  if (location.hash === '#wikipedia') {
+    history.replaceState(null, '', location.pathname);
+    st = { source: 'wikipedia', view: 'open' };
+  }
   if (!st) { render(); return; }
+  $('source').value = st.source || '';
   $('view').value = st.view || 'open';
   fillCategories();
   if ([...$('category').options].some((o) => o.value === st.category)) $('category').value = st.category;
@@ -77,7 +95,7 @@ function restoreState() {
   $('min-fame').value = st.minFame || '0';
   $('min-fame-value').textContent = $('min-fame').value;
   list = filtered();
-  const at = st.current ? list.findIndex((c) => c.word === st.current[0] && c.category === st.current[1]) : -1;
+  const at = typeof st.current === 'string' ? list.findIndex((c) => c.id === st.current) : -1;
   current = Math.max(0, at);
   shown = Math.max(PAGE, st.shown || PAGE, Math.ceil((current + 1) / PAGE) * PAGE);
   render(true);
@@ -86,29 +104,40 @@ function restoreState() {
 
 const SOURCE_NAMES = { puzzle: 'תשבץ', wikipedia: 'ויקיפדיה', manual: 'ידני', wikidata: 'ויקינתונים' };
 
-// The category menu, with how many items each has in the view shown
+// The source and category menus, with how many items each has in the view shown
 function fillCategories() {
+  const view = $('view').value;
+  const source = $('source').value;
+  const sourceCount = {};
+  for (const c of all) if (c.status === view) sourceCount[c.source] = (sourceCount[c.source] || 0) + 1;
+  for (const o of $('source').options) {
+    const n = o.value ? sourceCount[o.value] || 0 : Object.values(sourceCount).reduce((a, b) => a + b, 0);
+    o.textContent = `${o.dataset.name || (o.dataset.name = o.textContent)} (${n})`;
+  }
   const select = $('category');
   const chosen = select.value;
-  const view = $('view').value;
+  const mine = all.filter((c) => !source || c.source === source);
   const count = {};
-  for (const c of all) if (c.status === view) count[c.category] = (count[c.category] || 0) + 1;
-  const names = [...new Set(all.map((c) => c.category))].sort((a, b) => (count[b] || 0) - (count[a] || 0));
+  for (const c of mine) if (c.status === view && c.category) count[c.category] = (count[c.category] || 0) + 1;
+  const names = [...new Set(mine.map((c) => c.category).filter(Boolean))].sort((a, b) => (count[b] || 0) - (count[a] || 0));
   select.replaceChildren(new Option(`הכול (${Object.values(count).reduce((a, b) => a + b, 0)})`, ''),
     ...names.map((n) => new Option(`${n} (${count[n] || 0})`, n)));
-  select.value = chosen;
-  const n = (status) => all.filter((c) => c.status === status).length;
+  select.value = names.includes(chosen) ? chosen : '';
+  const n = (status) => mine.filter((c) => c.status === status).length;
   $('stats').textContent = `${n('open')} לבחירה · ${n('added')} נוספו · ${n('rejected')} נדחו`;
 }
 
 function filtered() {
+  const source = $('source').value;
   const category = $('category').value;
   const min = Number($('min-fame').value);
   const q = $('q').value.trim();
   const view = $('view').value;
-  return all.filter((c) => c.status === view && (!category || c.category === category)
-    && c.fame >= min && (!q || c.word.includes(q) || c.description.includes(q) || gridForm(c.word).includes(gridForm(q))
-      || gridForm(c.answer).includes(gridForm(q)) || c.pairs.some((p) => p.clue.includes(q))));
+  const out = all.filter((c) => c.status === view && (!source || c.source === source) && (!category || c.category === category)
+    && c.fame >= min && (!q || c.word.includes(q) || c.description.includes(q) || c.definition.includes(q)
+      || gridForm(c.word).includes(gridForm(q)) || gridForm(c.answer).includes(gridForm(q)) || c.pairs.some((p) => p.clue.includes(q))));
+  // The last Wikipedia run's items first (the rest stays best known first)
+  return view === 'open' ? [...out.filter(isNew), ...out.filter((c) => !isNew(c))] : out;
 }
 
 function render(keepCurrent = false) {
@@ -138,7 +167,7 @@ function rowView(c, i) {
   // The answer, editable: a name's kind can go (נחל שורק → שורק, for "נחל בישראל")
   const word = document.createElement('input');
   word.className = 'word-input';
-  word.value = answers.get(c.word) ?? c.answer;
+  word.value = answers.get(c.id) ?? c.answer;
   word.title = 'התשובה (אפשר לערוך: N)';
   const wordCell = td('word', word);
   const link = document.createElement('a');
@@ -157,7 +186,7 @@ function rowView(c, i) {
   });
   wordCell.append(link);
   // The full Wikidata name, when the answer offered is shorter (a person's surname)
-  if (gridForm(c.word) !== gridForm(c.answer)) {
+  if (c.source === 'wikidata' && gridForm(c.word) !== gridForm(c.answer)) {
     const full = document.createElement('div');
     full.className = 'full-name';
     full.textContent = c.word;
@@ -174,14 +203,22 @@ function rowView(c, i) {
   const len = td('len', String(gridForm(word.value).length));
   editKeys(word, i);
   word.addEventListener('input', () => {
-    answers.set(c.word, word.value);
+    answers.set(c.id, word.value);
     len.textContent = String(gridForm(word.value).length);
   });
   const input = document.createElement('input');
-  input.value = clues.get(c.word) ?? c.description;
-  input.addEventListener('input', () => clues.set(c.word, input.value));
+  input.value = clues.get(c.id) ?? c.description;
+  if (c.source === 'wikipedia' && !c.description) input.placeholder = c.status === 'added' ? 'הגדרה נוספת לערך' : 'כתבו הגדרה (Claude לא הציע)';
+  input.addEventListener('input', () => clues.set(c.id, input.value));
   editKeys(input, i);
   const clueCell = td('clue', input);
+  // A Wikipedia item: the article's definition (what Claude worked from); a rejected one: why
+  if (c.source === 'wikipedia' && (c.definition || c.reason)) {
+    const def = document.createElement('div');
+    def.className = 'definition';
+    def.textContent = c.status === 'rejected' && c.reason ? `${c.reason}${c.definition ? ` · ${c.definition}` : ''}` : c.definition;
+    clueCell.append(def);
+  }
   // The collection's pairs for the word; the ones accepted for this item with ↩
   if (c.pairs.length) {
     const pairs = document.createElement('ul');
@@ -205,14 +242,25 @@ function rowView(c, i) {
     }
     clueCell.append(pairs);
   }
-  td('category', c.category);
+  const catCell = td('category', c.category);
+  const from = document.createElement('span');
+  from.className = `tag ${c.source}`;
+  from.textContent = SOURCE_NAMES[c.source];
+  catCell.append(from);
+  if (isNew(c)) {
+    const fresh = document.createElement('span');
+    fresh.className = 'tag new';
+    fresh.textContent = 'חדש';
+    fresh.title = 'מההרצה האחרונה של ערכים מוויקיפדיה';
+    catCell.append(fresh);
+  }
   if (c.status === 'rejected') { word.readOnly = true; input.readOnly = true; }
   const fame = document.createElement('span');
   const bar = document.createElement('span');
   bar.className = 'bar';
   bar.style.width = `${Math.round(c.fame * 6)}px`;
   fame.append(bar, String(c.fame));
-  td('fame', fame).title = `ויקיפדיה ב-${c.sitelinks} שפות · ${c.freq ? `${c.freq} הופעות בכתוביות` : 'לא בכתוביות'}`
+  td('fame', fame).title = `ויקיפדיה ב-${c.sitelinks} שפות` + (c.source === 'wikidata' ? ` · ${c.freq ? `${c.freq} הופעות בכתוביות` : 'לא בכתוביות'}` : '')
     + (c.variants ? ` · מעל ${c.variants} פריטים שמתחילים בשמו` : '');
   const actions = td('actions', '');
   const button = (text, title, fn) => {
@@ -282,7 +330,7 @@ async function fetchSummary(title) {
 }
 
 function toggleSummary() {
-  if (!$('summary').hidden && $('summary').dataset.word === list[current]?.word) hideSummary();
+  if (!$('summary').hidden && $('summary').dataset.word === list[current]?.id) hideSummary();
   else showSummary();
 }
 
@@ -297,7 +345,7 @@ async function showSummary() {
   const box = $('summary');
   if (!c || !tr) { hideSummary(); return; }
   box.hidden = false;
-  box.dataset.word = c.word;
+  box.dataset.word = c.id;
   // Under the row, across the answer and clue columns
   const row = tr.getBoundingClientRect();
   const clue = tr.querySelector('td.clue').getBoundingClientRect();
@@ -310,7 +358,7 @@ async function showSummary() {
   if (!title) { $('summary-text').textContent = 'אין ערך בוויקיפדיה העברית'; return; }
   $('summary-text').textContent = 'טוען…';
   const data = await fetchSummary(title);
-  if (box.dataset.word !== c.word) return;    // moved on meanwhile
+  if (box.dataset.word !== c.id) return;    // moved on meanwhile
   $('summary-title').textContent = data.title || c.word;
   $('summary-text').textContent = data.error ? `לא ניתן לטעון את התקציר (${data.error})` : (data.extract || 'אין תקציר');
 }
@@ -324,10 +372,10 @@ function selectionToClue() {
   const input = $('rows').children[current]?.querySelector('td.clue input');
   if (!c || !input) return;
   input.value = text;
-  clues.set(c.word, text);
+  clues.set(c.id, text);
   input.focus();
   input.setSelectionRange(text.length, text.length);
-  const answer = gridForm(answers.get(c.word) ?? c.answer);
+  const answer = gridForm(answers.get(c.id) ?? c.answer);
   if (answer.length >= 2 && gridForm(text).includes(answer)) setStatus('⚠️ ההגדרה מכילה את התשובה: ערכו אותה לפני ההוספה', 'error');
   else setStatus('ההגדרה הוחלפה בטקסט שסומן (Enter להוספה, אפשר לערוך)', 'info');
 }
@@ -338,18 +386,23 @@ function selectionToClue() {
 async function decide(i, add) {
   const c = list[i];
   if (!c) return;
-  const clue = (clues.get(c.word) ?? c.description).trim();
-  const answer = (answers.get(c.word) ?? c.answer).trim();
+  const clue = (clues.get(c.id) ?? c.description).trim();
+  const answer = (answers.get(c.id) ?? c.answer).trim();
+  const wiki = c.source === 'wikipedia';
   try {
     if (add) {
-      const { row } = await api({ action: 'accept', word: c.word, answer, clue, category: c.category });
+      const body = !wiki ? { action: 'accept', word: c.word, answer, clue, category: c.category }
+        : c.status === 'added' ? { action: 'adopt_more', title: c.word, answer, clue }
+          : { action: 'adopt', answer: c.key, clue, new_answer: answer };
+      const { row } = await api(body);
       c.status = 'added';
       c.pairs.push({ answer: row.answer, clue: row.clue, source: row.source, own: true });
-      clues.delete(c.word);
+      clues.delete(c.id);
       setStatus(`נוסף לאוסף: ${row.answer} — ${row.clue}`, 'ok');
     } else {
-      await api({ action: 'reject', answer: c.word, category: c.category });
+      await api(wiki ? { action: 'reject_waiting', answer: c.key } : { action: 'reject', answer: c.word, category: c.category });
       c.status = 'rejected';
+      if (wiki) c.reason = 'נדחה בסקירה';
       setStatus(`נדחה: ${c.word}`, 'ok');
     }
   } catch (e) {
@@ -365,13 +418,15 @@ async function decide(i, add) {
 async function restore(i) {
   const c = list[i];
   try {
-    await api({ action: 'unreject', answer: c.word });
+    await api(c.source === 'wikipedia' ? { action: 'restore_waiting', answer: c.key } : { action: 'unreject', answer: c.word });
   } catch (e) {
     setStatus(e.message, 'error');
     return;
   }
   c.status = 'open';
-  setStatus(`הוחזר לבחירה: ${c.word}`, 'ok');
+  if (c.source === 'wikipedia' && c.reason.startsWith('Claude')) setStatus(`הוחזר לבחירה: ${c.word} (Claude לא הציע הגדרה: כתבו אחת)`, 'ok');
+  else setStatus(`הוחזר לבחירה: ${c.word}`, 'ok');
+  c.reason = '';
   current = i;
   fillCategories();
   render(true);
@@ -383,13 +438,13 @@ async function restore(i) {
 // none of its own left the item is back in the "open" view.
 async function returnPair(c, p) {
   try {
-    await api({ action: 'return', answer: p.answer, clue: p.clue });
-    all = (await api({ action: 'candidates' })).candidates;
+    await api({ action: p.source === 'wikipedia' ? 'return_wikipedia' : 'return', answer: p.answer, clue: p.clue });
+    await fetchAll();
   } catch (e) {
     setStatus(e.message, 'error');
     return;
   }
-  const back = all.find((x) => x.word === c.word && x.category === c.category)?.status === 'open';
+  const back = all.find((x) => x.id === c.id)?.status === 'open';
   setStatus(`הוצא מהאוסף: ${p.answer} — ${p.clue}${back ? ' (הפריט חזר לבחירה)' : ''}`, 'ok');
   fillCategories();
   render(true);
@@ -434,11 +489,12 @@ function setup() {
   new ResizeObserver(fit).observe($('controls'));
   const refilter = () => { setStatus(''); render(); };
   $('category').addEventListener('change', refilter);
+  $('source').addEventListener('change', () => { fillCategories(); refilter(); });
   $('view').addEventListener('change', () => { fillCategories(); refilter(); });
   $('q').addEventListener('input', refilter);
   $('min-fame').addEventListener('input', () => { $('min-fame-value').textContent = $('min-fame').value; refilter(); });
   // A menu or the slider keeps the focus after a change; give the keys back to the list
-  for (const id of ['category', 'view', 'min-fame']) $(id).addEventListener('change', () => $(id).blur());
+  for (const id of ['source', 'category', 'view', 'min-fame']) $(id).addEventListener('change', () => $(id).blur());
   $('more').addEventListener('click', () => { shown += PAGE; render(true); });
   window.addEventListener('pagehide', saveState);
   // The summary: keep the selection when the button is pressed; close on a click elsewhere

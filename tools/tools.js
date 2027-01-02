@@ -3,7 +3,7 @@
 // progress and log, and the earlier runs. Through the local helper
 // (helper/hint-server.py, POST /collection: run, progress, stop, run_log,
 // tools, waiting), which runs the same command as in a terminal, one run at a
-// time (shared with ▶ in 📚's waiting view).
+// time.
 'use strict';
 
 const API = location.protocol === 'http:' && location.port && location.port !== '8000'
@@ -19,8 +19,8 @@ const TOOLS = [
     results: ['Added to the collection (source: puzzle); the helper uses them in the next 🎲 puzzle.', '../manage/collection.html', 'Open the collection'] },
   { id: 'wikipedia', icon: '📥', name: 'Wikipedia entries', kind: 'claude', script: 'tools/add-wikipedia.py',
     desc: 'Clues for well-known articles, for review',
-    about: 'Picks the best-known Wikipedia articles of a category that fit the rules, and Claude writes a short clue for each, or rejects it. The results wait for your review in 📚.',
-    results: ['Waiting for review in 📚 → 📥 ממתינים מוויקיפדיה.', '../manage/collection.html#waiting', 'Review waiting items'] },
+    about: 'Picks the best-known Wikipedia articles of a category that fit the rules, and Claude writes a short clue for each, or rejects it. The results wait for your review in 🧭 Candidates.',
+    results: ['Waiting for review in 🧭 Candidates (source: ויקיפדיה), the new ones first.', '../manage/candidates.html#wikipedia', 'Review in 🧭'] },
   { id: 'hints', icon: '💡', name: 'Prepared hints', kind: 'claude', script: 'tools/write-hints.py',
     desc: 'Two hints per pair, for generated puzzles',
     about: 'Claude writes an indirect hint and a direct one for each pair, following docs/prompts/hints.md. Solvers see them with 💡 in generated puzzles.',

@@ -54,7 +54,6 @@ async function load() {
     suggestions = data.suggestions || {};
     hints = data.hints || {};
     restoreState();
-    if (!waiting) api({ action: 'waiting' }).then((w) => { waiting = waiting || w; renderStats(); }).catch(() => {});
   } catch (e) {
     $('stats').textContent = '';
     setStatus(`לא ניתן לטעון את האוסף: ${e.message}. ` +
@@ -105,7 +104,6 @@ function renderStats() {
   const parts = Object.entries(bySource).map(([s, n]) => `${SOURCE_NAMES[s] || s} ${n}`);
   const open = Object.keys(suggestions).length;
   $('suggest-option').textContent = `הצעות כתיב (${open})`;
-  if (waiting) $('waiting-option').textContent = `📥 ממתינים מוויקיפדיה (${waiting.items.filter((x) => x.verdict === 'keep').length})`;
   const withHints = rows.filter((r) => hints[hintKey(r.answer, r.clue)]).length;
   $('hints-option').textContent = `💡 עם רמזים (${withHints})`;
   $('nohints-option').textContent = `בלי רמזים (${rows.length - withHints})`;
@@ -237,11 +235,10 @@ function restoreState() {
     for (const id of KEPT) if (typeof st.values?.[id] === 'string') $(id).value = st.values[id];
     shown = Math.max(PAGE, st.shown || PAGE);
   }
-  // collection.html#waiting (from 🛠 כלים): open the 📥 waiting view
+  // An old link to the 📥 waiting view (now in 🧭): the Wikipedia items there
   if (location.hash === '#waiting') {
-    $('state').value = 'waiting';
-    history.replaceState(null, '', location.pathname);
-    st = null;
+    location.replace('candidates.html#wikipedia');
+    return;
   }
   render();
   if (st) window.scrollTo(0, st.scroll || 0);
@@ -608,331 +605,8 @@ async function markDone(e, on) {
   }
 }
 
-// ===== 📥 Wikipedia items waiting for review =====
-// add-wikipedia.py --preview leaves its results in data/wikipedia-preview.tsv;
-// here each is adopted (✔, into the collection, with the clue as edited) or
-// rejected (✖, to the skipped list). Claude's own rejections are listed apart.
-let waiting = null;            // { items, stats } from the helper, or null before loading
-let waitingCategory = '';
-let confirmAll = '';           // 'adopt' | 'reject' after the first click on a "…all" button
-
-async function loadWaiting() {
-  try {
-    const { max_len, words } = runOptions();
-    waiting = await api({ action: 'waiting', max_len, words });
-    fillRunCategories();
-  } catch (e) {
-    waiting = { items: [], stats: [] };
-    setStatus(`לא ניתן לטעון: ${e.message}`, 'error');
-  }
-  render();
-}
-
-function waitingShown() {
-  const { parts, clue: clueText } = fieldFilter();
-  return waiting.items.filter((x) => (!waitingCategory || x.category === waitingCategory)
-    && answerMatches(parts, x.title)
-    && (!clueText || x.clue.includes(clueText) || x.definition.includes(clueText)));
-}
-
-function waitingHeader(shown) {
-  const tr = document.createElement('tr');
-  tr.className = 'waiting-head';
-  const td = document.createElement('td');
-  td.colSpan = 6;
-  const bar = document.createElement('div');
-  bar.className = 'waiting-bar';
-  const select = document.createElement('select');
-  select.append(new Option('כל הקטגוריות', ''));
-  [...new Set(waiting.items.map((x) => x.category))].sort().forEach((c) => select.append(new Option(c, c)));
-  select.value = waitingCategory;
-  select.addEventListener('change', () => { waitingCategory = select.value; confirmAll = ''; render(); });
-  const kept = shown.filter((x) => x.verdict === 'keep');
-  const adoptAll = button(confirmAll === 'adopt' ? `לאשר: לאמץ ${kept.length}?` : `✔ אמץ את כל המוצגים (${kept.length})`,
-    'הוספת כל ההצעות המוצגות לאוסף (לחיצה שנייה מאשרת)', () => allWaiting('adopt', kept));
-  const rejectAll = button(confirmAll === 'reject' ? `לאשר: לדחות ${kept.length}?` : `✖ דחה את כל המוצגים (${kept.length})`,
-    'דחיית כל ההצעות המוצגות (לא יוצעו שוב; לחיצה שנייה מאשרת)', () => allWaiting('reject', kept));
-  adoptAll.disabled = rejectAll.disabled = !kept.length;
-  bar.append(select, adoptAll, rejectAll);
-  td.append(bar);
-  tr.append(td);
-  return tr;
-}
-
-function waitingRow(x) {
-  const tr = document.createElement('tr');
-  tr.className = 'waiting-row';
-  // The answer as it will be written (the article's title; edit it, e.g. to
-  // drop a leading ה). Edits are kept on the item, so "adopt all" uses them too.
-  const answerInput = document.createElement('input');
-  answerInput.className = 'edit-answer';
-  answerInput.value = x.written ?? x.title;
-  answerInput.title = `התשובה כפי שתיכנס לאוסף (שם הערך: ${x.title}); אפשר לערוך, למשל להשמיט ה' בהתחלה`;
-  const answer = cell(tr, 'answer', answerInput);
-  const link = document.createElement('a');
-  link.href = `https://he.wikipedia.org/wiki/${encodeURIComponent(x.title.replace(/ /g, '_'))}`;
-  link.target = '_blank';
-  link.rel = 'noopener';
-  link.textContent = ' 🔗';
-  link.title = 'הערך בוויקיפדיה';
-  answer.append(link);
-  const lenCell = cell(tr, 'len', String(gridForm(answerInput.value).length));
-  const clue = document.createElement('input');
-  clue.className = 'edit-clue';
-  clue.value = x.edited ?? x.clue;
-  clue.placeholder = 'הגדרה';
-  answerInput.addEventListener('input', () => {
-    x.written = answerInput.value;
-    lenCell.textContent = String(gridForm(answerInput.value).length);
-  });
-  clue.addEventListener('input', () => { x.edited = clue.value; });
-  [answerInput, clue].forEach((input) => input.addEventListener('keydown', (e) => { if (e.key === 'Enter') adoptWaiting(x); }));
-  const clueCell = cell(tr, 'clue', clue);
-  const def = document.createElement('div');
-  def.className = 'waiting-def';
-  def.textContent = x.verdict === 'reject' ? `Claude דחה: ${x.reason} · ${x.definition}` : x.definition;
-  clueCell.append(def);
-  const tag = document.createElement('span');
-  tag.className = 'tag wikipedia';
-  tag.textContent = x.category;
-  const sourceCell = cell(tr, 'source', tag);
-  if (runNewSince && x.date >= runNewSince) {
-    const fresh = document.createElement('span');
-    fresh.className = 'tag new';
-    fresh.textContent = 'חדש';
-    fresh.title = 'מההרצה האחרונה';
-    sourceCell.append(fresh);
-  }
-  cell(tr, 'where', x.date);
-  const actions = cell(tr, 'actions', '');
-  actions.append(button('✔', 'אימוץ: הוספה לאוסף עם התשובה וההגדרה (Enter)', () => adoptWaiting(x)),
-    button('✖', 'דחייה: לא יוצע שוב', () => rejectWaiting(x)));
-  return tr;
-}
-
-// The item as edited on the page (answer and clue), or as suggested
-const adoptBody = (x) => ({ action: 'adopt', answer: x.answer, clue: x.edited ?? x.clue, new_answer: x.written ?? x.title });
-
-async function adoptWaiting(x) {
-  try {
-    const { row } = await api(adoptBody(x));
-    rows.push(row);
-    waiting.items = waiting.items.filter((y) => y !== x);
-    setStatus(`✔ נוסף: ${row.answer} — ${row.clue}`, 'ok');
-    render();
-  } catch (e) {
-    setStatus(`${x.title}: ${e.message}`, 'error');
-  }
-}
-
-async function rejectWaiting(x) {
-  try {
-    await api({ action: 'reject_waiting', answer: x.answer });
-    waiting.items = waiting.items.filter((y) => y !== x);
-    setStatus(`✖ נדחה: ${x.title}`, 'ok');
-    render();
-  } catch (e) {
-    setStatus(`${x.title}: ${e.message}`, 'error');
-  }
-}
-
-async function allWaiting(what, list) {
-  if (confirmAll !== what) { confirmAll = what; render(); return; }
-  confirmAll = '';
-  let done = 0;
-  const failed = [];
-  for (const x of list) {
-    try {
-      if (what === 'adopt') rows.push((await api(adoptBody(x))).row);
-      else await api({ action: 'reject_waiting', answer: x.answer });
-      waiting.items = waiting.items.filter((y) => y !== x);
-      done++;
-    } catch (e) {
-      failed.push(`${x.title} (${e.message})`);
-    }
-  }
-  setStatus(`${what === 'adopt' ? '✔ נוספו' : '✖ נדחו'} ${done}` + (failed.length ? ` · לא הצליחו: ${failed.join(', ')}` : ''),
-    failed.length ? 'error' : 'ok');
-  render();
-}
-
-// ----- ▶ The run form: add-wikipedia --preview, through the helper -----
-const RUN_KEY = 'wiki-run';
-const RUN_FIELDS = ['run-category', 'run-count', 'run-maxlen', 'run-words'];
-let runNewSince = '';     // items saved since this time are marked "חדש"
-let runSeen = 0;          // log lines shown so far
-let runTimer = null;
-let runStatus = 'idle';
-let runLogClosed = false; // ✖ on the output box: hidden until the next run
-
-// The form's numbers, kept within the helper's limits (an empty field: the default)
-function runOptions() {
-  const num = (id, low, high, dflt) => Math.min(high, Math.max(low, Math.round(Number($(id).value)) || dflt));
-  return { category: $('run-category').value, count: num('run-count', 1, 200, 50),
-    max_len: num('run-maxlen', 7, 12, 7), words: num('run-words', 1, 3, 1) };
-}
-
-function fillRunCategories() {
-  const sel = $('run-category');
-  const keep = sel.value || sessionStorage.getItem(RUN_KEY) && JSON.parse(sessionStorage.getItem(RUN_KEY))['run-category'];
-  sel.replaceChildren(...(waiting?.stats || []).map((c) => new Option(`${c.category} (${c.left.toLocaleString('he')} נותרו)`, c.category)));
-  if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
-}
-
-// Length or words changed: the "left" counts for those rules
-let statsTimer = null;
-function refreshRunStats() {
-  clearTimeout(statsTimer);
-  statsTimer = setTimeout(async () => {
-    const { max_len, words } = runOptions();
-    try {
-      const data = await api({ action: 'waiting', max_len, words });
-      waiting.stats = data.stats;
-      fillRunCategories();
-      render();
-    } catch (e) { /* keep the old counts */ }
-  }, 400);
-}
-
-function showRun(p) {
-  if (p.tool && p.tool !== 'wikipedia') {
-    // Another tool (🛠 כלים) is running: one run at a time
-    const other = p.status === 'running';
-    runStatus = other ? 'other' : 'idle';
-    $('run-btn').disabled = other;
-    $('run-summary').textContent = other ? '⏳ כלי אחר רץ כעת (🛠 כלים); אפשר להריץ כשיסתיים' : '';
-    $('run-summary').className = 'hint';
-    return;
-  }
-  $('run-btn').disabled = false;
-  const log = $('run-log');
-  if (p.lines.length) {
-    if (!runLogClosed) $('run-output').hidden = false;
-    log.textContent += (log.textContent ? '\n' : '') + p.lines.join('\n');
-    log.scrollTop = log.scrollHeight;
-  }
-  runSeen = p.total;
-  runStatus = p.status;
-  const running = p.status === 'running';
-  $('run-btn').textContent = running ? '⏹ עצירה' : '▶ הרץ';
-  $('run-btn').classList.toggle('primary', !running);
-  RUN_FIELDS.forEach((id) => { $(id).disabled = running; });
-  const m = p.summary.match(/suggested (\d+), rejected (\d+)(?:, cost \$([\d.]+))?/);
-  const sum = $('run-summary');
-  if (running) { sum.textContent = '⏳ רץ… (אפשר לעזוב את הדף ולחזור)'; sum.className = 'hint'; }
-  else if (p.status === 'done') { sum.textContent = m ? `✔ הסתיים: ${m[1]} הצעות, ${m[2]} נדחו על ידי Claude · $${m[3]}` : '✔ הסתיים'; sum.className = 'hint ok'; }
-  else if (p.status === 'stopped') { sum.textContent = `⏹ נעצר${m ? `: נשמרו ${m[1]} הצעות ו-${m[2]} דחיות` : ''}`; sum.className = 'hint'; }
-  else if (p.status === 'error') { sum.textContent = '⚠️ ההרצה נכשלה: ראו את הפלט למטה'; sum.className = 'hint error'; }
-}
-
-async function pollRun() {
-  clearTimeout(runTimer);
-  try {
-    const before = runStatus;
-    const p = await api({ action: 'progress', since: runStatus === 'other' ? 0 : runSeen });
-    if (runStatus === 'other' && p.tool === 'wikipedia') runSeen = 0;
-    showRun(p);
-    if (p.status === 'running') {
-      runTimer = setTimeout(pollRun, 2000);
-    } else if (before === 'running' && p.tool === 'wikipedia') {
-      // Finished: the new items, marked, at the top
-      runNewSince = p.started;
-      waiting = null;
-      loadWaiting();
-    }
-  } catch (e) {
-    runTimer = setTimeout(pollRun, 5000);
-  }
-}
-
-async function runOrStop(e) {
-  e.preventDefault();
-  try {
-    if (runStatus === 'running') {
-      await api({ action: 'stop' });
-      return;
-    }
-    const opts = runOptions();
-    sessionStorage.setItem(RUN_KEY, JSON.stringify(Object.fromEntries(RUN_FIELDS.map((id) => [id, $(id).value]))));
-    $('run-log').textContent = '';
-    runSeen = 0;
-    runLogClosed = false;
-    showRun(await api({ action: 'run', ...opts }));
-    runSeen = 1;
-    runTimer = setTimeout(pollRun, 1500);
-  } catch (err) {
-    $('run-summary').textContent = err.message;
-    $('run-summary').className = 'hint error';
-  }
-}
-
-function setupRunForm() {
-  try {
-    const st = JSON.parse(sessionStorage.getItem(RUN_KEY) || '{}');
-    ['run-count', 'run-maxlen', 'run-words'].forEach((id) => { if (st[id]) $(id).value = st[id]; });
-  } catch { /* defaults */ }
-  $('run-panel').addEventListener('submit', runOrStop);
-  $('run-log-close').addEventListener('click', () => {
-    runLogClosed = true;
-    $('run-output').hidden = true;
-  });
-  ['run-maxlen', 'run-words'].forEach((id) => $(id).addEventListener('change', refreshRunStats));
-}
-
-let runChecked = false;   // the first time in the view: is a run already going (started before a reload)?
-
-function renderWaiting() {
-  if (!runChecked) {
-    runChecked = true;
-    api({ action: 'progress', since: 0 }).then((p) => {
-      if (p.status === 'idle') return;
-      if (p.tool === 'wikipedia' && p.status !== 'running' && !runNewSince) {
-        runNewSince = p.started;   // the last run (here or in 🛠 כלים): its items are "חדש"
-        if (waiting) render();
-      }
-      $('run-log').textContent = '';
-      showRun(p);
-      if (p.status === 'running') runTimer = setTimeout(pollRun, p.tool === 'wikipedia' ? 2000 : 5000);
-    }).catch(() => {});
-  }
-  if (!waiting) { loadWaiting(); return; }
-  if (!$('run-category').options.length) fillRunCategories();
-  const shown = waitingShown();
-  const newest = (a, b) => (b.date || '').localeCompare(a.date || '');   // the latest run first
-  const kept = shown.filter((x) => x.verdict === 'keep').sort(newest);
-  const refused = shown.filter((x) => x.verdict !== 'keep').sort(newest);
-  const out = [waitingHeader(shown), ...kept.map(waitingRow)];
-  if (refused.length) {
-    // Claude's rejections: collapsed, at the end; ✔ adopts with a clue you type
-    const tr = document.createElement('tr');
-    tr.className = 'waiting-refused';
-    const td = document.createElement('td');
-    td.colSpan = 6;
-    const toggle = button(`${showRefused ? '▾' : '▸'} נדחו על ידי Claude (${refused.length})`, 'הצגה או הסתרה', () => {
-      showRefused = !showRefused;
-      render();
-    });
-    td.append(toggle);
-    tr.append(td);
-    out.push(tr);
-    if (showRefused) out.push(...refused.map(waitingRow));
-  }
-  $('rows').replaceChildren(...out);
-  $('more').hidden = true;
-  if (!$('status').textContent || $('status').className === 'info') {
-    setStatus(`${kept.length} הצעות ממתינות` + (refused.length ? `, ${refused.length} נדחו על ידי Claude` : ''), 'info');
-  }
-}
-let showRefused = false;
-
 function render() {
   renderStats();
-  document.body.classList.toggle('waiting-view', $('state').value === 'waiting');
-  if ($('state').value === 'waiting') {
-    document.body.classList.remove('expand-view');
-    renderWaiting();
-    return;
-  }
   if ($('state').value === 'expand') {
     if (!expandClues) { loadExpandable(); return; }
     const list = expandFiltered();
@@ -1009,7 +683,6 @@ function setup() {
       setStatus(err.message, 'error');
     }
   });
-  setupRunForm();
   load();
 }
 

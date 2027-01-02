@@ -426,7 +426,7 @@ def adopt(answer, clue, path=None, collection_path=None, written=None):
     with _preview_lock:
         items = read_preview(path)
         item = items.get(answer)
-        if not item:
+        if not item or item['verdict'] == 'dismissed':
             raise collection.EditError('הפריט כבר לא ממתין')
         clue = clean(clue)
         written = ' '.join(str(written or '').split()) or item['title']
@@ -443,15 +443,144 @@ def adopt(answer, clue, path=None, collection_path=None, written=None):
         return added[0]
 
 
+REJECTED_BY_ME = 'נדחה בסקירה'
+
+
 def reject_waiting(answer, path=None, skipped_path=None):
-    """A waiting item is rejected: it goes to the skipped list, never offered again."""
+    """A waiting item is rejected: it goes to the skipped list, never offered
+    again; it stays in the waiting file marked 'dismissed', so 🧭 can show it
+    in its "rejected" view and bring it back (restore_waiting)."""
     with _preview_lock:
         items = read_preview(path)
-        item = items.pop(answer, None)
-        if not item:
+        item = items.get(answer)
+        if not item or item['verdict'] == 'dismissed':
             raise collection.EditError('הפריט כבר לא ממתין')
-        append_skipped([(answer, 'נדחה בסקירה', item['title'])], skipped_path)
+        append_skipped([(answer, REJECTED_BY_ME, item['title'])], skipped_path)
+        item.update(verdict='dismissed', reason=REJECTED_BY_ME)
         write_preview(items, path)
+
+
+def remove_skipped(answer, path=None):
+    """An answer may be offered again: its lines leave the skipped list."""
+    path = path or SKIPPED
+    if not os.path.exists(path):
+        return 0
+    with open(path, encoding='utf-8') as f:
+        lines = f.readlines()
+    keep = [line for line in lines if line.startswith('#') or line.split('\t', 1)[0].translate(FINALS) != answer]
+    if len(keep) != len(lines):
+        tmp = path + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            f.writelines(keep)
+        os.replace(tmp, path)
+    return len(lines) - len(keep)
+
+
+def restore_waiting(answer, path=None, skipped_path=None):
+    """↩ in 🧭: a rejected item (by Claude, or by you) waits again. One you
+    rejected leaves the skipped list; one Claude rejected has no clue yet."""
+    with _preview_lock:
+        items = read_preview(path)
+        item = items.get(answer)
+        if not item or item['verdict'] == 'keep':
+            raise collection.EditError('הפריט לא נמצא בין הנדחים')
+        if item['verdict'] == 'dismissed':
+            remove_skipped(answer, skipped_path)
+        item.update(verdict='keep', reason='')
+        write_preview(items, path)
+
+
+def return_to_waiting(answer, clue, path=None, collection_path=None):
+    """↩ on a Wikipedia pair in 🧭: out of the collection (not forgotten) and
+    back to the waiting items, with its clue. Needs the article in the source,
+    for its definition and category."""
+    rows = collection.read(collection_path or collection.PATH)
+    row = next((r for r in rows if r['answer'] == answer and r['clue'] == clue), None)
+    if not row or row['source'] != 'wikipedia':
+        raise collection.EditError('רק צמד מוויקיפדיה אפשר להחזיר כך')
+    article = source_by_title().get(row['where'])
+    if not article:
+        raise collection.EditError('הערך לא נמצא בקובץ המקור של ויקיפדיה')
+    collection.delete(answer, clue, collection_path, forget=False)
+    grid = collection.grid_form(article['Word'])
+    add_preview([({'answer': grid, 'title': article['Word'], 'definition': article['Definition']}, clue)], [],
+                article['Category'], path)
+    return grid
+
+
+def source_by_title(path=None):
+    """{article title: its source row}, from the cached source ({} without it)."""
+    if not os.path.exists(path or SOURCE):
+        return {}
+    rows = cached_source(path)
+    if _source_cache.get('by_title_of') is not rows:
+        _source_cache.update(by_title_of=rows, by_title={r['Word']: r for r in rows})
+    return _source_cache['by_title']
+
+
+_fame_cache = {}
+
+
+def cached_fame(path=None):
+    """The fame cache (550k lines), read once until the file changes."""
+    path = path or FAME
+    if not os.path.exists(path):
+        return {}
+    stamp = (path, os.path.getmtime(path))
+    if _fame_cache.get('stamp') != stamp:
+        _fame_cache.update(stamp=stamp, fame=read_fame(path))
+    return _fame_cache['fame']
+
+
+def review_items(collection_rows, path=None, source_path=None, fame_path=None):
+    """The Wikipedia side of 🧭, in the shape of wikidata.candidates:
+    [{source, id, key, word, answer, description, definition, category, reason,
+    date, sitelinks, freq, article, fame, status, pairs}]. status: 'open' (waiting,
+    Claude kept it), 'rejected' (by Claude, or by you: reason says), 'added'
+    (one item per article with Wikipedia pairs in the collection). key: the
+    waiting item's answer, for the actions. pairs: the collection's pairs for
+    the word, own: added from this article."""
+    blocked = set(blocklists.read_all())
+    fame = cached_fame(fame_path)
+    by_grid, by_title = {}, {}
+    for r in collection_rows:
+        pair = {'answer': r['answer'], 'clue': r['clue'], 'source': r['source']}
+        by_grid.setdefault(collection.grid_form(r['answer']), []).append(pair)
+        if r['source'] == 'wikipedia':
+            by_title.setdefault(r['where'], []).append(pair)
+
+    def item(title, grid, definition, category, **more):
+        own = by_title.get(title, [])
+        found = by_grid.get(grid, []) + [p for p in own if p not in by_grid.get(grid, [])]
+        links = fame.get(title) or 0
+        score = fame_score({'title': title, 'definition': definition}, fame) or 0
+        return {'source': 'wikipedia', 'id': f'wikipedia\t{title}', 'word': title, 'answer': title,
+                'definition': definition, 'category': category, 'sitelinks': links, 'freq': 0, 'israel': '',
+                'article': 'https://he.wikipedia.org/wiki/' + title.replace(' ', '_'),   # as Wikidata's (not encoded)
+                'fame': round(score, 2), 'pairs': [{**p, 'own': any(p is o for o in own)} for p in found], **more}
+
+    out = []
+    waiting_titles = set()
+    for key, x in read_preview(path).items():
+        if key in blocked:
+            continue
+        waiting_titles.add(x['title'])
+        status = 'open' if x['verdict'] == 'keep' else 'rejected'
+        reason = '' if status == 'open' else (x['reason'] if x['verdict'] == 'dismissed' else f"Claude: {x['reason']}")
+        out.append(item(x['title'], key, x['definition'], x['category'], key=key, description=x['clue'],
+                        status=status, reason=reason, date=x['date']))
+    if by_title:
+        source = source_by_title(source_path)
+        for title, pairs in by_title.items():
+            if title in waiting_titles:
+                continue
+            article = source.get(title, {})
+            added = item(title, collection.grid_form(title), article.get('Definition', ''),
+                         article.get('Category', ''), key='', description='', status='added', reason='', date='')
+            added['answer'] = pairs[0]['answer']     # as written in the collection (הכנרת → כנרת)
+            out.append(added)
+    out.sort(key=lambda r: -r['fame'])
+    return out
 
 
 # ----- Category stats -----

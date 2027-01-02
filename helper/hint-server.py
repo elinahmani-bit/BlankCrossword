@@ -297,6 +297,13 @@ class ToolRun:
                     'seconds': round(end - self.started_at, 1) if self.started_at else 0,
                     'history': [{k: v for k, v in h.items() if k != 'lines'} for h in self.history]}
 
+    def last_started(self, tool):
+        """When the tool's last run started ('YYYY-MM-DD HH:MM'; '' if none): its items are "חדש"."""
+        with self.lock:
+            if self.tool == tool and self.status != 'idle':
+                return self.started
+            return next((h['started'] for h in self.history if h['tool'] == tool), '')
+
     def past_log(self, index):
         with self.lock:
             if not 0 <= index < len(self.history):
@@ -582,7 +589,7 @@ class Handler(BaseHTTPRequestHandler):
             action = req['action']
             if not isinstance(req, dict) or not isinstance(action, str):
                 raise ValueError
-            text = {k: req[k] for k in ('answer', 'clue', 'new_answer', 'new_clue', 'suggestion', 'category', 'word', 'nudge', 'hint')
+            text = {k: req[k] for k in ('answer', 'clue', 'new_answer', 'new_clue', 'suggestion', 'category', 'word', 'title', 'nudge', 'hint')
                     if k in req}
             if not all(isinstance(v, str) and len(v) <= 300 for v in text.values()):
                 raise ValueError
@@ -612,14 +619,34 @@ class Handler(BaseHTTPRequestHandler):
                 result = {}
             elif action == 'delete':
                 result = {'left': C.delete(text['answer'], text['clue'])}
+            elif action == 'return_wikipedia':   # ↩ a Wikipedia pair back to the waiting items (🧭)
+                result = {'key': gen_wikipedia.return_to_waiting(text['answer'], text['clue'])}
+            elif action == 'restore_waiting':    # ↩ a rejected Wikipedia item waits again (🧭)
+                gen_wikipedia.restore_waiting(C.grid_form(text['answer']))
+                result = {}
+            elif action == 'adopt_more':         # ✔ another clue for an added Wikipedia article (🧭)
+                title = text.get('title', '')
+                if not any(r['source'] == 'wikipedia' and r['where'] == title for r in C.read(C.PATH)):
+                    raise C.EditError('הערך לא נמצא באוסף')
+                problem = gen_wikipedia.clue_problem(C.grid_form(text['answer']), gen_wikipedia.clean(text['clue']))
+                if problem:
+                    raise C.EditError({'no clue': 'חסרה הגדרה', 'clue contains the answer': 'ההגדרה מכילה את התשובה'}.get(problem, 'הגדרה לא תקינה'))
+                added, existing = C.add_many(text['answer'], gen_wikipedia.clean(text['clue']), source='wikipedia', where=title)
+                if not added:
+                    raise C.EditError('הצמד הזה כבר קיים באוסף')
+                result = {'row': added[0]}
             elif action == 'return':       # ↩ a Wikidata pair back to the candidates
                 row = next((r for r in C.read(C.PATH) if r['answer'] == text['answer'] and r['clue'] == text['clue']), None)
                 if not row or row['source'] != 'wikidata':
                     raise C.EditError('רק צמד מוויקינתונים אפשר להחזיר למועמדים')
                 result = {'left': C.delete(text['answer'], text['clue'], forget=False)}
             # The Wikidata candidates page (candidates.html)
-            elif action == 'candidates':
-                self._send(200, {'candidates': gen_wikidata.candidates(C.read(C.PATH))}, origin)
+            elif action == 'candidates':   # 🧭: Wikidata items and Wikipedia ones (waiting for review)
+                rows = C.read(C.PATH)
+                items = [{**c, 'source': 'wikidata', 'id': f"wikidata\t{c['word']}\t{c['category']}", 'definition': '',
+                          'reason': ''} for c in gen_wikidata.candidates(rows)]
+                items += gen_wikipedia.review_items(rows)
+                self._send(200, {'candidates': items, 'new_since': _tool_run.last_started('wikipedia')}, origin)
                 return
             elif action == 'accept':
                 # word: the Wikidata name; answer: as it goes into the collection (may be shorter)

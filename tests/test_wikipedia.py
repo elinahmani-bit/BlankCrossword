@@ -148,6 +148,63 @@ class TestPrompt(unittest.TestCase):
         self.assertIn('0. אדירים — מושב בחבל תענך', user)
 
 
+class TestReviewItems(unittest.TestCase):
+    """The Wikipedia side of 🧭: open, rejected (by Claude or by you, with undo), added (↩ back)."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        d = self.tmp.name
+        self.preview, self.skipped, self.coll = (os.path.join(d, n) for n in ('preview.tsv', 'skipped.tsv', 'coll.tsv'))
+        self.source, self.fame = os.path.join(d, 'source.csv'), os.path.join(d, 'fame.tsv')
+        with open(self.source, 'w', encoding='utf-8') as f:
+            f.write('Word,Grid_Format,Length,Category,Definition\nהכנרת,הכנרת,5,מקומות,ימה בצפון ישראל\n'
+                    'טוקיו,טוקיו,5,מקומות,בירת יפן\nקורוב,קורוב,5,מקומות,כפר בפולין\n')
+        with open(self.fame, 'w', encoding='utf-8') as f:
+            f.write('#complete\t2027-01-01\nהכנרת\t60\nטוקיו\t250\nקורוב\t3\n')
+        W.add_preview([({'answer': 'הכנרת', 'title': 'הכנרת', 'definition': 'ימה בצפון ישראל'}, 'ימה בצפון'),
+                       ({'answer': 'טוקיו', 'title': 'טוקיו', 'definition': 'בירת יפן'}, 'בירת יפן')],
+                      [({'answer': 'קורוב', 'title': 'קורוב', 'definition': 'כפר בפולין'}, 'לא מוכר')], 'מקומות', self.preview)
+        W.SOURCE, self.saved_source = self.source, W.SOURCE
+        self.C = W.collection
+
+    def tearDown(self):
+        W.SOURCE = self.saved_source
+        self.tmp.cleanup()
+
+    def items(self):
+        rows = self.C.read(self.coll)
+        return {x['word']: x for x in W.review_items(rows, self.preview, self.source, self.fame)}
+
+    def test_the_flow(self):
+        x = self.items()
+        self.assertEqual({w: v['status'] for w, v in x.items()}, {'הכנרת': 'open', 'טוקיו': 'open', 'קורוב': 'rejected'})
+        self.assertEqual(list(x)[0], 'טוקיו')                                  # best known first
+        self.assertEqual((x['קורוב']['reason'], x['הכנרת']['description']), ('Claude: לא מוכר', 'ימה בצפון'))
+        self.assertGreater(x['הכנרת']['fame'], 7)                             # Israel bonus
+        # Adopted with an edited answer: an "added" item for the article, with its pair
+        W.adopt('הכנרת', 'ימה בצפון', self.preview, self.coll, written='כנרת')
+        x = self.items()
+        self.assertEqual(x['הכנרת']['status'], 'added')
+        self.assertEqual([(p['answer'], p['own']) for p in x['הכנרת']['pairs']], [('כנרת', True)])
+        # ↩ back to waiting, with its clue
+        W.return_to_waiting('כנרת', 'ימה בצפון', self.preview, self.coll)
+        self.assertEqual((self.items()['הכנרת']['status'], self.C.read(self.coll)), ('open', []))
+        # Rejected by you, then brought back: the skipped list forgets it
+        W.reject_waiting('טוקיו', self.preview, self.skipped)
+        self.assertEqual(self.items()['טוקיו']['status'], 'rejected')
+        self.assertIn('טוקיו', W.read_skipped(self.skipped))
+        self.assertIn('טוקיו', W.excluded([], self.skipped, self.preview))
+        W.restore_waiting('טוקיו', self.preview, self.skipped)
+        self.assertEqual(self.items()['טוקיו']['status'], 'open')
+        self.assertNotIn('טוקיו', W.read_skipped(self.skipped))
+        # Claude's rejection brought back: waits with no clue yet
+        W.restore_waiting('קורוב', self.preview, self.skipped)
+        self.assertEqual((self.items()['קורוב']['status'], self.items()['קורוב']['description']), ('open', ''))
+        with self.assertRaises(self.C.EditError):
+            W.restore_waiting('קורוב', self.preview, self.skipped)
+
+
 class TestOnBatch(unittest.TestCase):
     def test_each_batch_handed_over(self):
         entries = [{'answer': a, 'title': a, 'definition': 'הגדרה'} for a in ('אבג', 'דהו', 'זחט')]
@@ -199,8 +256,12 @@ class TestPreview(unittest.TestCase):
         with self.assertRaises(self.C.EditError):
             W.adopt('שלומ', 'שוב', self.preview, self.coll)                     # no longer waiting
         W.reject_waiting('ספר', self.preview, self.skipped)
-        self.assertEqual(set(W.read_preview(self.preview)), {'הארצ'})
+        self.assertEqual({k: v['verdict'] for k, v in W.read_preview(self.preview).items()}, {'הארצ': 'reject', 'ספר': 'dismissed'})
         self.assertIn('ספר', W.read_skipped(self.skipped))
+        with self.assertRaises(self.C.EditError):
+            W.adopt('ספר', 'כרך', self.preview, self.coll)                      # rejected: not waiting
+        with self.assertRaises(self.C.EditError):
+            W.reject_waiting('ספר', self.preview, self.skipped)
 
     def test_adopt_with_an_edited_answer(self):
         row = W.adopt('שלומ', 'היפך מלחמה', self.preview, self.coll, written='  שלום ')
