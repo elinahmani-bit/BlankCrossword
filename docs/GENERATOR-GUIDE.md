@@ -91,6 +91,7 @@ python3 tools/add-wikipedia.py --dry-run       # only show which entries would b
 python3 tools/add-wikipedia.py --count 100 --category "מקומות וגאוגרפיה"
 python3 tools/add-wikipedia.py --stats         # per category: how many can be picked, collected, rejected, waiting, left
 python3 tools/add-wikipedia.py --count 50 --category "מקומות וגאוגרפיה" --preview   # into the waiting area, to review first
+python3 tools/add-wikipedia.py --count 50 --min-len 2 --max-len 4 --preview   # only short answers (the scarcest: see below)
 python3 tools/add-wikipedia.py --count 50 --max-len 10 --words 2 --preview          # also longer answers and two-word titles (ים המלח)
 ```
 
@@ -113,7 +114,11 @@ Claude checks each clue against its Wikipedia definition and writes the suspects
 
 **Reviewing before adopting (`--preview`):** the results go to `data/wikipedia-preview.tsv` instead of the collection, and nothing else changes. You review them in **🧭 מועמדים** with the source **ויקיפדיה (Claude)**, next to the Wikidata items and with the same tools (see "Picking candidates" below): the answer with 🔗 and W for the article's first paragraph (edit the answer in place, e.g. to drop a leading ה: הנגב → נגב; the article's title stays in the pair's `where`), Claude's clue (edit it in place), and the article's definition in grey under it. Enter or ✔ adopts it as edited into the collection (`source=wikipedia`); Delete or ✖ rejects it to the skipped list. Untouched items wait for later. Claude's own rejections are in the "שנדחו" view with its reason; ↩ brings one back (with no clue yet: write one). The items of the last run are marked **חדש** and come first (the helper remembers its runs until it restarts). `--stats` prints each category's numbers.
 
-**Running from the browser:** **🛠 Tools** → Wikipedia entries: category (each with its "left" count for the chosen length and words), how many (up to 200), longest answer (7–12) and words (1–3), then Run. The helper runs `tools/add-wikipedia.py --preview` with those options, the same command as in the terminal; the output pane shows its progress by batches and its log. You can leave the page and come back. Stop ends it like Ctrl+C; the tool saves after each batch of 50, so what was done stays. When it ends, "Review in 🧭" opens the candidates page on the Wikipedia items, the new ones first. One run at a time; the helper accepts only these options, checked.
+**Running from the browser:** **🛠 Tools** → Wikipedia entries: category (each with its "left" count for the chosen lengths and words), how many (up to 200), the answer length from–to (2–12 letters) and words (1–3), then Run.
+
+**Which lengths:** a generated grid has about 50 words: roughly 9% of 2 letters, 30% of 3, 25% of 4, 16% of 5, 12% of 6 and 7% of 7 or more (the newspaper's mix is close). The collection has far fewer short answers than that (in January 2027: 3% of 2 letters and 18% of 3, against 27% of 5), so the same short words keep coming back in generated puzzles. A run of 2–4 letters (`--min-len 2 --max-len 4`) brings exactly those; the default range stays 3–7. A 2-letter answer counts as given away only when the clue has it as a word of its own (קן in "קן ציפור", not in "קנה"). The helper runs `tools/add-wikipedia.py --preview` with those options, the same command as in the terminal; the output pane shows its progress by batches and its log. You can leave the page and come back. Stop ends it like Ctrl+C; the tool saves after each batch of 50, so what was done stays. When it ends, "Review in 🧭" opens the candidates page on the Wikipedia items, the new ones first. One run at a time; the helper accepts only these options, checked.
+
+**The numbers, current:** 🛠 Tools → **📊 Answer lengths** (or `python3 tools/answer-lengths.py`, free) shows, per length, what a grid asks for (*desired*: the slots of 300 generated grids) against the collection's usable answers (*actual*: without the words on the lists), as a chart and a table: answers *per slot* (how many answers of that length for each slot of it in one grid; low means the same words come back) and how many *to add* so every length reaches its share without removing any. The first count takes about 20 seconds and is cached in `data/length-demand.json`; ↻ Recalculate reads the collection again. A button there opens the Wikipedia entries with the 2–4 letter range.
 
 **Category stats:** *eligible* = one word, 3–7 letters, a real definition (what a run can pick); *collected* = already in the collection from any source; *rejected* = skipped before or on a word list; *waiting* = in the preview; *left* = what the next runs can still pick. As of 2026-12-31: מושגים ושמות עצם 5,843 left, מקומות וגאוגרפיה 3,534, טבע, מדע ורפואה 907, תרבות, אמנות ובידור 715, אישים 442, היסטוריה, צבא ופוליטיקה 117, ספורט 30. (With the old frequency rule, the main category was used up and the others had 3–261 left.)
 
@@ -250,6 +255,7 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | `--batch` | 50 | Entries per Claude call |
 | `--model` | `opus` (or `HINT_MODEL`) | Claude model |
 | `--rank` | `fame` | `fame`: by sitelinks (cached in `data/wikipedia-fame.tsv`); `freq`: only words in the subtitle frequency list |
+| `--min-len` | 3 | Shortest answer, in letters (down to 2) |
 | `--max-len` | 7 | Longest answer, in letters |
 | `--words` | 1 | Titles of up to this many words |
 | `--refresh-fame` | off | Fetch every article's fame again |
@@ -305,9 +311,10 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | `helper/generator/blocklists.py` | reads and appends the two lists | yes |
 | `helper/generator/claude_cli.py` | runs `claude -p` (for 💡 hints, prepared hints, Wikipedia clues and 🧩 suggestions) | yes |
 | `manage/collection.html`, `manage/collection.js` | the collection editor (📚) | yes |
-| `tools/tools.html`, `tools/tools.js` | running the import of solved puzzles, add-wikipedia, write-hints, review-answers and the Wikidata download from the browser (🛠) | yes |
+| `tools/tools.html`, `tools/tools.js` | running the import of solved puzzles, add-wikipedia, write-hints, review-answers and the Wikidata download from the browser, and the 📊 answer-lengths report (🛠) | yes |
 | `manage/candidates.html`, `manage/candidates.js`, `helper/generator/wikidata.py`, `tools/wikidata-download.py` | picking candidates from Wikidata and Wikipedia (🧭) | yes |
 | `tools/review-answers.py`, `helper/generator/review.py` | spelling suggestions for the editor | yes |
+| `tools/answer-lengths.py`, `helper/generator/lengths.py` | answer lengths, desired against actual (📊 on the tools page) | yes |
 | `docs/prompts/wikipedia.md` | the prompt for Wikipedia clues | yes |
 | `helper/generator/hints.py`, `tools/write-hints.py`, `docs/prompts/hints.md` | prepared 💡 hints for generated puzzles, and their prompt | yes |
 | `helper/generator/expand.py` | 🧩 more answers for category clues (Claude + Wikipedia check) | yes |
@@ -318,6 +325,7 @@ The clues are laid out as the newspaper's definitions text (`אופקי:` / `א.
 | `data/wikipedia-skipped.tsv` | Wikipedia entries rejected, never picked again | **no** |
 | `data/wikipedia-preview.tsv` | Wikipedia entries waiting for review in 🧭 (`--preview`), and the ones rejected there | **no** |
 | `data/hints.tsv` | prepared hints per pair | **no** |
+| `data/length-demand.json` | the slot lengths of 300 generated grids, cached for 📊 (counted again when the grid rules change) | **no** |
 | `data/expand-done.tsv` | clues marked visited in the 🧩 list | **no** |
 | `data/wikidata-candidates.tsv`, `data/wikidata-rejected.tsv` | Wikidata items with their fame; items rejected in 🧭 | **no** |
 | `data/he_freq_50k.txt` | subtitle frequency list, used for spelling suggestions (and `add-wikipedia.py --rank freq`) | **no** |

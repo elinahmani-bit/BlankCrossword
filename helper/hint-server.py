@@ -42,6 +42,7 @@ from generator import clues as gen_clues
 from generator import collection as gen_collection
 from generator import expand as gen_expand
 from generator import hints as gen_hints
+from generator import lengths as gen_lengths
 from generator import fill as gen_fill
 from generator import review as gen_review
 from generator import wikidata as gen_wikidata
@@ -206,7 +207,7 @@ def wikidata_categories():
         if isinstance(node, ast.Assign) and any(getattr(t, 'id', '') == 'CATEGORIES' for t in node.targets):
             return [ast.literal_eval(item.elts[0]) for item in node.value.elts]
     return []
-RUN_LIMITS = {'count': (1, 200), 'max_len': (7, 12), 'words': (1, 3)}
+RUN_LIMITS = {'count': (1, 200), 'min_len': (2, 12), 'max_len': (2, 12), 'words': (1, 3)}
 HINT_MODELS = ('sonnet', 'opus', 'haiku')
 
 
@@ -224,12 +225,12 @@ class ToolRun:
         self.options = {}
         self.history = []           # the earlier runs, newest first (🛠's output pane), at most HISTORY
 
-    def start(self, category, count, max_len, words):
-        """add-wikipedia --preview (the 📥 view's form)"""
+    def start(self, category, count, max_len, words, min_len=3):
+        """add-wikipedia --preview (🛠 Tools)"""
         self.start_tool('wikipedia', [WIKI_TOOL, '--preview', '--category', category, '--count', str(count),
-                                      '--max-len', str(max_len), '--words', str(words)],
-                        f'▶ {category} · {count} · עד {max_len} אותיות · עד {words} מילים',
-                        {'category': category, 'count': count, 'max_len': max_len, 'words': words})
+                                      '--min-len', str(min_len), '--max-len', str(max_len), '--words', str(words)],
+                        f'▶ {category} · {count} · {min_len}–{max_len} אותיות · עד {words} מילים',
+                        {'category': category, 'count': count, 'min_len': min_len, 'max_len': max_len, 'words': words})
 
     def start_tool(self, tool, args, title, options):
         """Any of the tools: args after the Python interpreter (the script first)."""
@@ -318,6 +319,7 @@ def run_options(req):
     """The run form's options, checked: numbers within RUN_LIMITS, and a
     category that exists in the source (by its exact name)."""
     out = {}
+    req = {'min_len': gen_wikipedia.MIN_LEN, **req}     # an older page sends no min_len
     for key, (low, high) in RUN_LIMITS.items():
         value = req.get(key)
         if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
@@ -339,6 +341,7 @@ _written = {}         # {(answer, clue): the answer as written} (for the 📏 hi
 _collection_stamp = None
 _words_lock = threading.Lock()
 _generate_lock = threading.Lock()   # one generation at a time
+_lengths_lock = threading.Lock()
 MAX_SEED = 10 ** 9
 
 
@@ -672,17 +675,21 @@ class Handler(BaseHTTPRequestHandler):
                 stats = []
                 if os.path.exists(gen_wikipedia.SOURCE):
                     max_len, words = req.get('max_len', gen_wikipedia.MAX_LEN), req.get('words', 1)
-                    if not (isinstance(max_len, int) and 3 <= max_len <= 12 and isinstance(words, int) and 1 <= words <= 3):
+                    min_len = req.get('min_len', gen_wikipedia.MIN_LEN)
+                    if not (all(isinstance(v, int) and not isinstance(v, bool) for v in (min_len, max_len, words))
+                            and 2 <= min_len <= max_len <= 12 and 1 <= words <= 3):
                         raise C.EditError('בקשה לא תקינה')
                     stats = gen_wikipedia.stats(gen_wikipedia.cached_source(), rows, gen_wikipedia.read_freq(),
-                                                max_len=max_len, words=words)
+                                                max_len=max_len, words=words, min_len=min_len)
                 self._send(200, {'items': list(gen_wikipedia.read_preview().values()), 'stats': stats}, origin)
                 return
             elif action == 'run' and req.get('tool', 'wikipedia') == 'wikipedia':   # ▶ add-wikipedia --preview
                 if not os.path.exists(gen_wikipedia.SOURCE):
                     raise C.EditError('קובץ המקור של ויקיפדיה חסר')
                 o = run_options(req)
-                _tool_run.start(o['category'], o['count'], o['max_len'], o['words'])
+                if o['min_len'] > o['max_len']:
+                    raise C.EditError('האורך המזערי גדול מהמרבי')
+                _tool_run.start(o['category'], o['count'], o['max_len'], o['words'], o['min_len'])
                 result = _tool_run.progress()
             elif action == 'run' and req.get('tool') == 'hints':                    # 🛠 write-hints
                 count, model = req.get('count'), req.get('model', 'sonnet')
@@ -730,6 +737,11 @@ class Handler(BaseHTTPRequestHandler):
                                  'wikidata': [{'category': n, 'count': have.get(n, 0)} for n in wikidata_categories()],
                                  'newspaper': {'folder': C.PUZZLES.replace(os.path.expanduser('~'), '~', 1), 'new': new}},
                            origin)
+                return
+            elif action == 'lengths':      # 📊 answer lengths, desired against actual
+                with _lengths_lock:       # the first count takes ~20 s: once
+                    report = gen_lengths.report(C.read(C.PATH))
+                self._send(200, report, origin)
                 return
             elif action == 'progress':
                 since = req.get('since', 0)

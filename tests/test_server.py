@@ -216,13 +216,15 @@ class TestServer(unittest.TestCase):
             try:
                 ok = {'action': 'run', 'category': 'מושגים', 'count': 2, 'max_len': 9, 'words': 2}
                 self.assertEqual(self.post('/collection', {**ok, 'count': 500})[0], 409)        # out of limits
+                self.assertEqual(self.post('/collection', {**ok, 'min_len': 1})[0], 409)
+                self.assertEqual(self.post('/collection', {**ok, 'min_len': 5, 'max_len': 4})[0], 409)
                 self.assertEqual(self.post('/collection', {**ok, 'category': 'x; rm'})[0], 409)  # unknown category
                 status, data = self.post('/collection', ok)
                 self.assertEqual((status, data['status']), (200, 'running'))
                 self.assertEqual(self.post('/collection', ok)[0], 409)                          # one at a time
                 p = wait_end()
                 self.assertEqual(p['status'], 'done')
-                self.assertIn('--preview --category מושגים --count 2 --max-len 9 --words 2', '\n'.join(p['lines']))
+                self.assertIn('--preview --category מושגים --count 2 --min-len 3 --max-len 9 --words 2', '\n'.join(p['lines']))
                 self.assertEqual(p['summary'], 'result: suggested 3, rejected 1, cost $0.01')
                 self.assertEqual(self.post('/collection', {'action': 'progress', 'since': p['total']})[1]['lines'], [])
 
@@ -438,6 +440,24 @@ class TestServer(unittest.TestCase):
             finally:
                 C.PATH, B.UNWANTED, WD.CANDIDATES, WD.REJECTED, W.PREVIEW = saved
                 server._words = None
+
+    def test_answer_lengths(self):
+        import tempfile
+        from unittest import mock
+        C, Ln = server.gen_collection, server.gen_lengths
+        saved = (C.PATH, Ln.CACHE)
+        with tempfile.TemporaryDirectory() as tmp:
+            C.PATH, Ln.CACHE = os.path.join(tmp, 'c.tsv'), os.path.join(tmp, 'length-demand.json')
+            try:
+                C.write([{'answer': a, 'clue': 'רמז', 'source': 'manual', 'where': 'x'} for a in ('אי', 'ספר', 'שלום')], C.PATH)
+                with mock.patch.object(Ln, 'PATTERNS', 2):
+                    status, body = self.post('/collection', {'action': 'lengths'})
+                self.assertEqual(status, 200)
+                self.assertEqual(body['answers'], 3)
+                self.assertEqual(body['patterns'], 2)
+                self.assertEqual({r['label']: r['answers'] for r in body['rows']}.get('2'), 1)
+            finally:
+                C.PATH, Ln.CACHE = saved
 
     def test_pages_served(self):
         for name in ('puzzle/', 'puzzle/app.js', 'manage/collection.html', 'manage/collection.js', 'manage/candidates.html',

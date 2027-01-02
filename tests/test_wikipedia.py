@@ -205,6 +205,21 @@ class TestReviewItems(unittest.TestCase):
             W.restore_waiting('קורוב', self.preview, self.skipped)
 
 
+class TestLengthRange(unittest.TestCase):
+    def test_min_and_max_len(self):
+        rows = [{'Word': w, 'Grid_Format': w, 'Category': 'מושגים', 'Definition': 'הגדרה טובה'} for w in ('קן', 'טל', 'ספר', 'מחברת', 'אי')]
+        pick = lambda **kw: sorted(W.candidates(rows, set(), 'מושגים', **kw))   # noqa: E731
+        self.assertEqual(pick(), ['מחברת', 'ספר'])                              # the default: 3 to 7
+        self.assertEqual(pick(min_len=2, max_len=3), ['אי', 'טל', 'ספר', 'קנ'])
+        self.assertEqual(pick(min_len=1, max_len=2), ['אי', 'טל', 'קנ'])         # never below 2
+        self.assertEqual(pick(min_len=4, max_len=5), ['מחברת'])
+
+    def test_a_two_letter_answer_leaks_only_as_a_word(self):
+        self.assertTrue(W.leaks('קנ', 'קן של ציפור'))
+        self.assertFalse(W.leaks('קנ', 'קנה סוף'))
+        self.assertEqual(W.clue_problem('טל', 'לחות הבוקר'), None)
+
+
 class TestOnBatch(unittest.TestCase):
     def test_each_batch_handed_over(self):
         entries = [{'answer': a, 'title': a, 'definition': 'הגדרה'} for a in ('אבג', 'דהו', 'זחט')]

@@ -130,6 +130,36 @@
                 white-space: pre-wrap; word-break: break-all; }
     .note { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
     .note:last-child { margin-bottom: 0; }
+    /* 📊 answer lengths: chart (slots 1 and 2 of the validated categorical palette) and table */
+    .lengths { --desired: #257de0; --actual: #f47230; }
+    .len-figure { margin: 6px 0 14px; }
+    .legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--muted); margin-bottom: 4px; }
+    .legend > span { display: inline-flex; align-items: center; gap: 6px; }
+    .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-inline-end: 5px; vertical-align: -1px; }
+    .sw.desired, .len-chart .desired { background: var(--desired); fill: var(--desired); }
+    .sw.actual, .len-chart .actual { background: var(--actual); fill: var(--actual); }
+    .len-plot { position: relative; }
+    .len-chart { width: 100%; height: auto; display: block; overflow: visible; }
+    .len-chart .grid { stroke: var(--line); stroke-width: 1; }
+    .len-chart .axis { stroke: var(--line-strong); stroke-width: 1; }
+    .len-chart .tick { fill: var(--muted); font-size: 11px; }
+    .len-chart .hit { fill: transparent; }
+    .len-chart .len-group:hover .hit, .len-chart .len-group.on .hit { fill: rgba(16, 24, 40, .04); }
+    .len-chart .len-group:focus { outline: none; }
+    .len-chart .len-group:focus-visible .hit { stroke: var(--blue); stroke-width: 1.5; }
+    .len-tip { position: absolute; transform: translate(-50%, calc(-100% - 8px)); background: #fff; border: 1px solid var(--line-strong);
+      border-radius: 8px; box-shadow: var(--shadow); padding: 7px 10px; font-size: 12.5px; white-space: nowrap; pointer-events: none; z-index: 2; }
+    .len-tip strong { display: block; margin-bottom: 2px; }
+    .len-tip .muted { color: var(--muted); }
+    .len-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; margin-bottom: 10px; }
+    .len-table th, .len-table td { padding: 5px 8px; text-align: right; border-bottom: 1px solid var(--line); }
+    .len-table thead th { color: var(--muted); font-weight: 600; font-size: 12px; }
+    .len-table tbody th { text-align: left; }
+    .len-table thead th:first-child { text-align: left; }
+    .len-table tr.short td:nth-child(4) { font-weight: 650; }
+    .len-table td.add { font-weight: 650; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .note.error { color: var(--red); }
     .stage-foot-note { color: var(--faint); font-size: 12.5px; margin-left: auto; }
 
     /* 3. Output */
@@ -212,6 +242,6 @@
     </section>
   </div>
 
-  <script src="tools.js?v=f87f2374"></script>
+  <script src="tools.js?v=46b1528d"></script>
 </body>
 </html>

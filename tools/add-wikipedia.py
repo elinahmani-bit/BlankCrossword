@@ -42,11 +42,15 @@ def main():
     parser.add_argument('--preview', action='store_true', help='write to the waiting area (reviewed in 📚), not the collection')
     parser.add_argument('--rank', choices=('fame', 'freq'), default='fame',
                         help='fame: by the article\'s sitelinks on Wikidata (default); freq: only words in the subtitle frequency list')
+    parser.add_argument('--min-len', type=int, default=W.MIN_LEN,
+                        help=f'shortest answer, in letters (default {W.MIN_LEN}; down to {W.SHORTEST})')
     parser.add_argument('--max-len', type=int, default=W.MAX_LEN, help=f'longest answer, in letters (default {W.MAX_LEN})')
     parser.add_argument('--words', type=int, default=1, help='titles of up to this many words (default 1; "ים המלח" is 2)')
     parser.add_argument('--refresh-fame', action='store_true', help='fetch every article\'s fame again (QLever, ~2 minutes)')
     parser.add_argument('--stats', action='store_true', help='per category: eligible, collected, rejected, waiting, left')
     args = parser.parse_args()
+    if not W.SHORTEST <= args.min_len <= args.max_len:
+        parser.error(f'--min-len must be at least {W.SHORTEST} and at most --max-len')
 
     for path, how in ((W.SOURCE, 'run the scripts in Wikipedia/'), (W.FREQ, 'the subtitle frequency list'),
                       (collection.PATH, 'run tools/build-collection.py')):
@@ -56,9 +60,9 @@ def main():
     source = W.read_source()
     if args.stats:
         print(f'{"eligible":>9} {"collected":>9} {"rejected":>9} {"waiting":>8} {"left":>6}   category (entries)')
-        for c in W.stats(source, rows, W.read_freq(), max_len=args.max_len, words=args.words):
+        for c in W.stats(source, rows, W.read_freq(), max_len=args.max_len, words=args.words, min_len=args.min_len):
             print(f'{c["eligible"]:9} {c["collected"]:9} {c["rejected"]:9} {c["waiting"]:8} {c["left"]:6}   {c["category"]} ({c["entries"]})')
-        print(f'eligible: up to {args.words} word(s), 3-{args.max_len} letters, a real definition · '
+        print(f'eligible: up to {args.words} word(s), {max(W.SHORTEST, args.min_len)}-{args.max_len} letters, a real definition · '
               'collected: in the collection from any source')
         return
     category, names = W.resolve_category(source, args.category)
@@ -69,9 +73,10 @@ def main():
     fame = None
     if args.rank == 'fame':
         # Look up the fame of the category's entries not looked up before (free, cached in data/wikipedia-fame.tsv)
-        titles = [e['title'] for e in W.candidates(source, exclude, category, args.max_len, args.words).values()]
+        titles = [e['title'] for e in W.candidates(source, exclude, category, args.max_len, args.words, args.min_len).values()]
         fame = W.fetch_fame(titles, refresh=args.refresh_fame)
-    entries = W.select(source, args.count, W.read_freq(), exclude, category, args.rank, fame, args.max_len, args.words)
+    entries = W.select(source, args.count, W.read_freq(), exclude, category, args.rank, fame, args.max_len, args.words,
+                       args.min_len)
     by_len = collections.Counter(len(e['answer']) for e in entries)
     print(f'selected {len(entries)} entries from "{args.category}" by {args.rank} '
           f'(by length: {" · ".join(f"{n}: {by_len[n]}" for n in sorted(by_len))})')

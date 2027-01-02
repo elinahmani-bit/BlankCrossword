@@ -41,7 +41,8 @@ SKIPPED = os.path.join(ROOT, 'data', 'wikipedia-skipped.tsv')
 PREVIEW = os.path.join(ROOT, 'data', 'wikipedia-preview.tsv')   # waiting for review in 📚 (--preview)
 PREVIEW_FIELDS = ['answer', 'title', 'clue', 'definition', 'category', 'verdict', 'reason', 'date']
 CATEGORY = 'מושגים ושמות עצם'
-MIN_LEN, MAX_LEN = 3, 7          # the lengths a grid needs most
+MIN_LEN, MAX_LEN = 3, 7          # the default length range (--min-len, --max-len)
+SHORTEST = 2                     # the shortest answer a run may ask for (אי, קן, טל)
 MAX_CLUE_LEN = 40
 FINALS = str.maketrans('םןץףך', 'מנצפכ')
 NIQQUD = re.compile('[֑-ׇ]')
@@ -124,10 +125,10 @@ def resolve_category(rows, name):
     return next((n for n in names if category_key(n) == category_key(name)), None), names
 
 
-def candidates(rows, exclude, category=CATEGORY, max_len=MAX_LEN, words=1):
+def candidates(rows, exclude, category=CATEGORY, max_len=MAX_LEN, words=1, min_len=MIN_LEN):
     """The category's possible entries, one per answer: a title of up to
-    `words` words (Hebrew letters, single spaces) whose letters number 3 to
-    max_len, with a real definition (not a surname, first name or placeholder).
+    `words` words (Hebrew letters, single spaces) whose letters number min_len
+    to max_len, with a real definition (not a surname, first name or placeholder).
     {answer: {'answer', 'title', 'definition'}}; answer is the grid form."""
     out = {}
     title_re = re.compile(r'^[א-ת]+( [א-ת]+){0,%d}$' % (max(1, words) - 1))
@@ -136,7 +137,7 @@ def candidates(rows, exclude, category=CATEGORY, max_len=MAX_LEN, words=1):
             continue
         title, answer = row['Word'].strip(), row['Grid_Format'].strip().translate(FINALS)
         definition = clean(row.get('Definition', ''))
-        if (not title_re.match(title) or not WORD.match(answer) or not MIN_LEN <= len(answer) <= max_len
+        if (not title_re.match(title) or not WORD.match(answer) or not max(SHORTEST, min_len) <= len(answer) <= max_len
                 or answer in exclude or answer in out or not definition or STUB.search(definition)):
             continue
         out[answer] = {'answer': answer, 'title': title, 'definition': definition}
@@ -153,12 +154,13 @@ def fame_score(entry, fame):
     return math.log2(1 + links) + (ISRAEL_BONUS if ISRAELI.search(entry['definition']) else 0)
 
 
-def select(rows, count, freq, exclude, category=CATEGORY, rank='fame', fame=None, max_len=MAX_LEN, words=1):
+def select(rows, count, freq, exclude, category=CATEGORY, rank='fame', fame=None, max_len=MAX_LEN, words=1,
+           min_len=MIN_LEN):
     """The `count` best new entries of the category: [{'answer', 'title',
     'definition'}]. rank='fame': by fame_score (fame: {title: sitelinks}, see
     fetch_fame; entries not looked up come last); rank='freq': only words in
     the subtitle frequency list, most common first (the original rule)."""
-    entries = candidates(rows, exclude, category, max_len, words).values()
+    entries = candidates(rows, exclude, category, max_len, words, min_len).values()
     if rank == 'freq':
         ranked = sorted(((freq[e['title']], e) for e in entries if freq.get(e['title'], 0) > 0),
                         key=lambda se: (-se[0], se[1]['answer']))
@@ -310,8 +312,11 @@ def fetch_fame_slowly(titles, path=None, log=print):
 
 
 def leaks(answer, clue):
-    """The clue gives the answer away: it contains it (as written, any final forms)."""
-    return len(answer) >= 3 and answer in clue.translate(FINALS)
+    """The clue gives the answer away: it contains it (as written, any final
+    forms); a 2-letter answer only as a word of its own (קן in "קן ציפור", not in "קנה")."""
+    if len(answer) < 3:
+        return len(answer) == 2 and answer in {w.translate(FINALS) for w in re.findall(r'[א-ת]+', clue)}
+    return answer in clue.translate(FINALS)
 
 
 def clue_problem(answer, clue):
@@ -596,7 +601,8 @@ def cached_source(path=None):
     return _source_cache['rows']
 
 
-def stats(source, collection_rows, freq, skipped_path=None, preview_path=None, max_len=MAX_LEN, words=1):
+def stats(source, collection_rows, freq, skipped_path=None, preview_path=None, max_len=MAX_LEN, words=1,
+          min_len=MIN_LEN):
     """[{category, entries, eligible, collected, rejected, waiting, left}] per
     category: eligible = one word, 3-7 letters, a real definition (what
     select can pick); collected = already in the collection (from any source);
@@ -611,7 +617,7 @@ def stats(source, collection_rows, freq, skipped_path=None, preview_path=None, m
     for category, entries in sorted(counts.items(), key=lambda kv: -kv[1]):
         if not category:
             continue
-        eligible = set(candidates(source, set(), category, max_len, words))
+        eligible = set(candidates(source, set(), category, max_len, words, min_len))
         collected = eligible & have
         rej = (eligible & rejected) - collected
         wait = (eligible & waiting) - collected - rej

@@ -33,13 +33,17 @@ const TOOLS = [
     desc: 'Well-known items per category',
     about: 'Downloads the items of each category from Wikidata, best known first, for the 🧭 candidates page. Your decisions there are kept. No AI.',
     results: ['Shown on the 🧭 candidates page.', '../manage/candidates.html', 'Open candidates'] },
+  { id: 'lengths', icon: '📊', name: 'Answer lengths', kind: 'free', report: true, script: 'tools/answer-lengths.py',
+    desc: 'Desired vs. actual, per length',
+    about: 'The mix of word lengths a generated grid asks for (desired), against the mix of the collection\'s usable answers (actual). Where actual is below desired, the same short words keep coming back. No AI.',
+    results: ['A report only: nothing is changed. Short answers come from 📥 Wikipedia entries with a short length range.', '../manage/collection.html', 'Open the collection'] },
 ];
 const BY_ID = Object.fromEntries(TOOLS.map((t) => [t.id, t]));
 const MODELS = [['sonnet', 'Sonnet'], ['opus', 'Opus'], ['haiku', 'Haiku']];
 
 // State
 let state = { tool: 'wikipedia', filter: 'all', opts: {
-  wikipedia: { category: '', count: 50, max_len: 7, words: 1 },
+  wikipedia: { category: '', count: 50, min_len: 3, max_len: 7, words: 1 },
   hints: { count: 50, model: 'sonnet', random: false, redo: false },
   review: {},
   wikidata: { only: [] },
@@ -52,6 +56,8 @@ let run = null;           // the last progress reply
 let lines = [];           // the current run's log
 let timer = null;
 let pastLogs = {};        // index → lines, loaded when opened
+let lengths = null;       // the 📊 report (lengths action)
+let lengthsError = '';
 
 try {
   const saved = JSON.parse(sessionStorage.getItem(KEY) || '{}');
@@ -88,6 +94,11 @@ function metric(t) {
   if (t.id === 'hints') return `${fmt(info.hints_pending)} of ${fmt(info.pairs)} pairs without hints`;
   if (t.id === 'review') return `${fmt(info.suggestions)} open suggestion${info.suggestions === 1 ? '' : 's'}`;
   if (t.id === 'wikidata') return `${fmt(info.wikidata.reduce((a, c) => a + c.count, 0))} candidates`;
+  if (t.id === 'lengths') {
+    if (!lengths || lengths === 'loading') return lengthsError ? 'Not counted: see the error' : '';
+    const most = mostNeeded(lengths)[0];
+    return most ? `Most needed: ${most.label} letters (+${fmt(most.to_add)})` : 'Every length has its share';
+  }
   if (t.id === 'newspaper') {
     const ready = info.newspaper.new.filter((p) => !p.unsolved).length;
     const unfinished = info.newspaper.new.length - ready;
@@ -110,7 +121,7 @@ function renderList() {
       onclick: () => select(t.id), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(t.id); } } },
     el('span', { class: 'tool-icon', 'aria-hidden': 'true', text: t.icon }),
     el('span', {},
-      el('div', { class: 'tool-name' }, t.name, el('span', { class: `dot ${last || ''}`, title: last ? `Last run: ${STATUS_TEXT[last]}` : 'Not run yet' })),
+      el('div', { class: 'tool-name' }, t.name, !t.report && el('span', { class: `dot ${last || ''}`, title: last ? `Last run: ${STATUS_TEXT[last]}` : 'Not run yet' })),
       el('div', { class: 'tool-desc', text: t.desc }),
       el('div', { class: 'tool-foot' }, el('span', { class: 'tool-metric', text: metric(t) }),
         el('span', { class: `chip ${t.kind === 'claude' ? 'amber' : 'green'}`, text: t.kind === 'claude' ? '$ Claude' : 'Free' }))));
@@ -128,7 +139,7 @@ function select(id) {
 function command(t) {
   const o = state.opts[t.id];
   const parts = ['python3', t.script];
-  if (t.id === 'wikipedia') parts.push('--preview', '--category', o.category ? `"${o.category}"` : '…', '--count', o.count, '--max-len', o.max_len, '--words', o.words);
+  if (t.id === 'wikipedia') parts.push('--preview', '--category', o.category ? `"${o.category}"` : '…', '--count', o.count, '--min-len', o.min_len ?? 3, '--max-len', o.max_len, '--words', o.words);
   if (t.id === 'hints') { parts.push('--count', o.count, '--model', o.model); if (o.random) parts.push('--random'); if (o.redo) parts.push('--redo'); }
   if (t.id === 'wikidata' && o.only.length) parts.push('--only', `"${o.only.join(',')}"`);
   if (t.id === 'newspaper' && o.include_unfinished) parts.push('--include-unfinished');
@@ -143,6 +154,16 @@ function numberField(id, label, value, min, max, onChange, hint) {
     onChange(v);
   });
   return [el('label', { for: id, text: label }), el('div', { class: 'field' }, input, hint && el('span', { class: 'hint', text: hint }))];
+}
+
+function lengthInput(id, value, onChange) {
+  const input = el('input', { type: 'number', id, min: 2, max: 12, value, 'aria-label': id === 'p-minlen' ? 'Shortest answer' : 'Longest answer' });
+  input.addEventListener('change', () => {
+    const v = Math.min(12, Math.max(2, Math.round(Number(input.value)) || 2));
+    input.value = v;
+    onChange(v);
+  });
+  return input;
 }
 
 function switchField(label, checked, onChange, note) {
@@ -171,11 +192,23 @@ function params(t) {
     };
     fill();
     sel.addEventListener('change', () => { o.category = sel.value; changed(); });
-    const restat = async () => { changed(); await loadWikiStats(); fill(); refreshCommand(); };
+    const restat = async () => {
+      changed();
+      const hint = $('p-cat-hint');
+      if (hint) hint.textContent = 'counting the entries left…';
+      await loadWikiStats();
+      fill();
+      if (hint) hint.textContent = `entries left for ${o.min_len ?? 3}–${o.max_len} letters`;
+      refreshCommand();
+    };
     return el('div', { class: 'fields' },
-      el('label', { for: 'p-category', text: 'Category' }), el('div', { class: 'field' }, sel, el('span', { class: 'hint', text: 'with the entries left' })),
+      el('label', { for: 'p-category', text: 'Category' }), el('div', { class: 'field' }, sel, el('span', { class: 'hint', id: 'p-cat-hint', text: `entries left for ${o.min_len ?? 3}–${o.max_len} letters` })),
       ...numberField('p-count', 'How many', o.count, 1, 200, (v) => { o.count = v; changed(); }, 'entries, up to 200'),
-      ...numberField('p-maxlen', 'Longest answer', o.max_len, 7, 12, (v) => { o.max_len = v; restat(); }, 'letters, 7–12'),
+      el('label', { for: 'p-minlen', text: 'Answer length' }), el('div', { class: 'field' },
+        lengthInput('p-minlen', o.min_len ?? 3, (v) => { o.min_len = v; if (o.max_len < v) { o.max_len = v; $('p-maxlen').value = v; } restat(); }),
+        el('span', { class: 'hint', text: 'to' }),
+        lengthInput('p-maxlen', o.max_len, (v) => { o.max_len = v; if ((o.min_len ?? 3) > v) { o.min_len = v; $('p-minlen').value = v; } restat(); }),
+        el('span', { class: 'hint', text: 'letters (2–12); short ones are the scarcest: try 2 to 4' })),
       ...numberField('p-words', 'Words', o.words, 1, 3, (v) => { o.words = v; restat(); }, 'in the article title (Dead Sea: 2)'));
   }
   if (t.id === 'hints') {
@@ -234,9 +267,16 @@ function renderStage() {
   $('stage-kind').textContent = t.kind === 'claude' ? 'Uses Claude · costs money' : 'Free · no AI';
   const copy = el('button', { type: 'button', class: 'btn small', text: 'Copy',
     onclick: async (e) => { await navigator.clipboard.writeText(command(t)); e.target.textContent = 'Copied'; setTimeout(() => { e.target.textContent = 'Copy'; }, 1200); } });
+  const title = el('div', { class: 'stage-title' }, el('span', { class: 'tool-icon', 'aria-hidden': 'true', text: t.icon }),
+    el('div', {}, el('h3', { text: t.name }), el('p', { text: t.about })));
+  if (t.report) {
+    $('stage').replaceChildren(title, el('div', { class: 'label', text: 'Desired vs. actual' }), lengthsView(),
+      section('Command line', 'the same report in a terminal', false, el('div', { class: 'cmd' }, el('code', { text: command(t) }), copy)));
+    renderRunButton();
+    return;
+  }
   $('stage').replaceChildren(
-    el('div', { class: 'stage-title' }, el('span', { class: 'tool-icon', 'aria-hidden': 'true', text: t.icon }),
-      el('div', {}, el('h3', { text: t.name }), el('p', { text: t.about }))),
+    title,
     el('div', { class: 'label', text: 'Parameters' }),
     section(`${t.name} settings`, '', true, params(t)),
     section('Command line', 'the same run in a terminal', false, el('div', { class: 'cmd' }, el('code', { text: command(t) }), copy)),
@@ -248,6 +288,13 @@ function renderStage() {
 function renderRunButton() {
   const t = BY_ID[state.tool];
   const btn = $('run-btn');
+  if (t.report) {
+    btn.className = 'btn primary';
+    btn.disabled = lengths === 'loading';
+    btn.replaceChildren('↻ Recalculate');
+    $('run-note').textContent = 'Reads the collection again · Ctrl Enter';
+    return;
+  }
   if (running()) {
     const mine = run.tool === t.id;
     btn.className = mine ? 'btn danger' : 'btn primary';
@@ -266,11 +313,12 @@ function renderRunButton() {
 async function runOrStop(e) {
   e?.preventDefault();
   try {
-    if (running()) {
+    if (running() && !BY_ID[state.tool].report) {
       if (run.tool === state.tool) await api({ action: 'stop' });
       return;
     }
     const t = BY_ID[state.tool];
+    if (t.report) { await loadLengths(); return; }
     const o = state.opts[t.id];
     const body = { action: 'run', tool: t.id, ...o };
     if (t.id === 'wikipedia' && !o.category) throw new Error('Choose a category');
@@ -280,6 +328,99 @@ async function runOrStop(e) {
   } catch (err) {
     flash(err.message);
   }
+}
+
+// ----- 📊 Answer lengths -----
+const pct = (x) => `${(100 * x).toFixed(1)}%`;
+const isShort = (r) => r.desired - r.actual >= 0.005;   // half a point below its share, or more
+const mostNeeded = (rep) => rep.rows.filter((r) => r.to_add > 0 && isShort(r)).sort((a, b) => b.to_add - a.to_add);
+
+async function loadLengths() {
+  lengths = 'loading';
+  lengthsError = '';
+  if (state.tool === 'lengths') renderStage();
+  try {
+    lengths = await api({ action: 'lengths' });
+  } catch (e) {
+    lengths = null;
+    lengthsError = e.message;
+  }
+  renderList();
+  if (state.tool === 'lengths') renderStage();
+}
+
+function lengthsView() {
+  if (lengths === 'loading' || (!lengths && !lengthsError)) {
+    return el('p', { class: 'note', text: 'Counting… the first time about 20 seconds (300 generated grids), then a moment.' });
+  }
+  if (!lengths) return el('p', { class: 'note error', text: lengthsError });
+  const rep = lengths;
+  const need = mostNeeded(rep);
+  const short = el('button', { type: 'button', class: 'btn small', text: 'Run Wikipedia entries for 2–4 letters →',
+    onclick: () => { Object.assign(state.opts.wikipedia, { min_len: 2, max_len: 4 }); select('wikipedia'); loadWikiStats().then(renderStage); } });
+  return el('div', { class: 'lengths' },
+    el('p', { class: 'note', text: `${fmt(rep.answers)} usable answers · a generated grid has about ${rep.words_per_puzzle} words (counted in ${rep.patterns} grids).` }),
+    lengthsChart(rep),
+    el('table', { class: 'len-table' },
+      el('caption', { class: 'sr-only', text: 'Answer lengths, desired against actual' }),
+      el('thead', {}, el('tr', {}, ...['Letters', 'Per grid', 'Desired', 'Actual', 'Answers', 'Per slot', 'To add'].map((h) => el('th', { scope: 'col', text: h })))),
+      el('tbody', {}, ...rep.rows.map((r) => el('tr', { class: isShort(r) ? 'short' : '' },
+        el('th', { scope: 'row', text: r.label }), el('td', { text: r.per_puzzle }), el('td', { text: pct(r.desired) }),
+        el('td', { text: pct(r.actual) }), el('td', { text: fmt(r.answers) }), el('td', { text: r.per_slot ?? '–' }),
+        el('td', { class: r.to_add ? 'add' : '', text: r.to_add ? `+${fmt(r.to_add)}` : '–' }))))),
+    el('p', { class: 'note', text: 'Per slot: answers of that length for each slot of it in a grid; low means the same words come back. To add: brings every length to its desired share without removing any.' }),
+    need.length ? el('p', { class: 'note' }, `Most needed: ${need.slice(0, 3).map((r) => `${r.label} letters (+${fmt(r.to_add)})`).join(', ')}. `, short) : null);
+}
+
+function lengthsChart(rep) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = (tag, attrs = {}, ...kids) => {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    e.append(...kids);
+    return e;
+  };
+  const W = 560, H = 230, left = 40, right = 8, top = 10, bottom = 28;
+  const plotW = W - left - right, plotH = H - top - bottom;
+  const max = Math.ceil(Math.max(...rep.rows.flatMap((r) => [r.desired, r.actual])) * 10) / 10;   // to 10%
+  const y = (v) => top + plotH - (v / max) * plotH;
+  const group = plotW / rep.rows.length, bar = Math.min(22, group / 3), gap = 2;
+  const bars = (x, v, cls) => {
+    const h = Math.max(0, y(0) - y(v)), r = Math.min(4, h, bar / 2);
+    return svg('path', { class: cls, d: `M${x},${y(0)} V${y(0) - h + r} Q${x},${y(0) - h} ${x + r},${y(0) - h} H${x + bar - r} Q${x + bar},${y(0) - h} ${x + bar},${y(0) - h + r} V${y(0)} Z` });
+  };
+  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'len-chart', role: 'img', 'aria-label': 'Bar chart: desired and actual share of each answer length; the table below has the numbers' });
+  for (let v = 0; v <= max + 1e-9; v += 0.1) {
+    root.append(svg('line', { class: 'grid', x1: left, x2: W - right, y1: y(v), y2: y(v) }),
+      svg('text', { class: 'tick', x: left - 6, y: y(v) + 4, 'text-anchor': 'end' }, `${Math.round(v * 100)}%`));
+  }
+  const tip = el('div', { class: 'len-tip', hidden: true });
+  rep.rows.forEach((r, i) => {
+    const cx = left + group * i + group / 2;
+    const g = svg('g', { class: 'len-group', tabindex: '0' },
+      svg('rect', { class: 'hit', x: cx - group / 2, y: top, width: group, height: plotH }),
+      bars(cx - bar - gap / 2, r.desired, 'desired'), bars(cx + gap / 2, r.actual, 'actual'),
+      svg('text', { class: 'tick', x: cx, y: H - 8, 'text-anchor': 'middle' }, r.label));
+    const showTip = () => {
+      tip.replaceChildren(el('strong', { text: `${r.label} letters` }),
+        el('div', {}, el('span', { class: 'sw desired' }), `Desired ${pct(r.desired)} · ${r.per_puzzle} per grid`),
+        el('div', {}, el('span', { class: 'sw actual' }), `Actual ${pct(r.actual)} · ${fmt(r.answers)} answers`),
+        el('div', { class: 'muted', text: `${r.per_slot ?? '–'} per slot${r.to_add ? ` · add ${fmt(r.to_add)}` : ''}` }));
+      tip.hidden = false;
+      tip.style.left = `${(cx / W) * 100}%`;
+      tip.style.top = `${(y(Math.max(r.desired, r.actual)) / H) * 100}%`;
+      g.classList.add('on');
+    };
+    const hideTip = () => { tip.hidden = true; g.classList.remove('on'); };
+    g.addEventListener('mouseenter', showTip); g.addEventListener('focus', showTip);
+    g.addEventListener('mouseleave', hideTip); g.addEventListener('blur', hideTip);
+    root.append(g);
+  });
+  root.append(svg('line', { class: 'axis', x1: left, x2: W - right, y1: y(0), y2: y(0) }));
+  return el('figure', { class: 'len-figure' },
+    el('div', { class: 'legend' }, el('span', {}, el('span', { class: 'sw desired' }), 'Desired (what grids ask for)'),
+      el('span', {}, el('span', { class: 'sw actual' }), 'Actual (the collection)')),
+    el('div', { class: 'len-plot' }, root, tip));
 }
 
 // ----- 3. Output -----
@@ -298,7 +439,7 @@ function summaryParts(tool, summary) {
 }
 
 function optionsText(tool, o = {}) {
-  if (tool === 'wikipedia') return `${o.count} entries · up to ${o.max_len} letters · ${o.words} word${o.words > 1 ? 's' : ''} · ${o.category}`;
+  if (tool === 'wikipedia') return `${o.count} entries · ${o.min_len ?? 3}–${o.max_len} letters · ${o.words} word${o.words > 1 ? 's' : ''} · ${o.category}`;
   if (tool === 'hints') return `${o.count} pairs · ${o.model}`;
   if (tool === 'wikidata') return o.only?.length ? o.only.join(', ') : 'all categories';
   if (tool === 'newspaper') return o.include_unfinished ? 'including unfinished puzzles' : '';
@@ -428,10 +569,13 @@ function connected(ok) {
 }
 
 // ----- Data -----
+let statsAsked = 0;   // the latest count asked for: an older answer arriving later is ignored
 async function loadWikiStats() {
   const o = state.opts.wikipedia;
+  const mine = ++statsAsked;
   try {
-    const w = await api({ action: 'waiting', max_len: o.max_len, words: o.words });
+    const w = await api({ action: 'waiting', min_len: o.min_len ?? 3, max_len: o.max_len, words: o.words });
+    if (mine !== statsAsked) return;
     wikiStats = w.stats;
     waitingCount = w.items.filter((x) => x.verdict === 'keep').length;
   } catch { /* shown by the connection chip */ }
@@ -440,6 +584,7 @@ async function loadWikiStats() {
 async function loadInfo() {
   try {
     [info] = await Promise.all([api({ action: 'tools' }), loadWikiStats()]);
+    if (!lengths) loadLengths();
     connected(true);
   } catch (e) {
     connected(false);
