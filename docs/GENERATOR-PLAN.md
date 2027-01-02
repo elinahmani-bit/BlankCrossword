@@ -283,3 +283,7 @@ This is a rough estimate, based on similar features earlier in this project.
 - **Fill quality:** without names and phrases, some grids may need rare inflected forms (for example וכשהתבקשנו). The *common* tier and the commonness score reduce this; it can be measured in step 3.
 - **Clue accuracy:** Claude may write a clue that fits a different word, or that is unclear for an unusual inflection. The check in step 4 catches leaks, not wrong clues. Reveal and check let you recover.
 - **Multiple solutions:** until the full uniqueness check exists, a generated puzzle may allow more than one grid. ✔ בדוק compares against the generated solution, so a valid alternative answer would be marked as wrong.
+
+## Ideas for later
+
+- **Difficulty by word count (measured 2027-01-02, left unchanged for now).** The 59 solved newspaper grids have 42–58 words: median 48, 80% between 44 and 52, at most 3 words and 3 black cells in any row or column, and always an even count (symmetric grids). The generator's limits (`NEWSPAPER_LIMITS` in `helper/generator/pattern.py`) allow 42–54 words and up to 4 words and 5 black cells per line; its grids come out at 45–54 words, median 51. More words means more short words (a 54-word grid has about 26 words of 2–3 letters, a 47–48-word grid about 15–18), so a solver could pick the difficulty in the 🎲 dialog by the maximum number of words, e.g. easy up to 46, normal up to 50, hard up to 54. Check how fast grids are still found and filled at each level, since short answers are what the collection lacks (📊 on the tools page).
