@@ -72,7 +72,7 @@ function saveState() {
   const c = list[current];
   try {
     sessionStorage.setItem(STATE_KEY, JSON.stringify({
-      source: $('source').value, category: $('category').value, view: $('view').value, q: $('q').value, minFame: $('min-fame').value,
+      source: $('source').value, len: $('len').value, category: $('category').value, view: $('view').value, q: $('q').value, minFame: $('min-fame').value,
       shown, current: c ? c.id : null, scroll: window.scrollY,
     }));
   } catch { /* storage unavailable: start fresh next time */ }
@@ -90,6 +90,7 @@ function restoreState() {
   $('source').value = st.source || '';
   $('view').value = st.view || 'open';
   fillCategories();
+  if ([...$('len').options].some((o) => o.value === st.len)) $('len').value = st.len;
   if ([...$('category').options].some((o) => o.value === st.category)) $('category').value = st.category;
   $('q').value = st.q || '';
   $('min-fame').value = st.minFame || '0';
@@ -123,18 +124,33 @@ function fillCategories() {
   select.replaceChildren(new Option(`הכול (${Object.values(count).reduce((a, b) => a + b, 0)})`, ''),
     ...names.map((n) => new Option(`${n} (${count[n] || 0})`, n)));
   select.value = names.includes(chosen) ? chosen : '';
+  // Lengths: of the answer as in the grid, for the source and category chosen
+  const lenSelect = $('len');
+  const lenChosen = lenSelect.value;
+  const lenCount = {};
+  for (const c of mine) {
+    if (c.status === view && (!select.value || c.category === select.value)) lenCount[answerLength(c)] = (lenCount[answerLength(c)] || 0) + 1;
+  }
+  const lens = Object.keys(lenCount).map(Number).sort((a, b) => a - b);
+  lenSelect.replaceChildren(new Option(`הכול (${Object.values(lenCount).reduce((a, b) => a + b, 0)})`, ''),
+    ...lens.map((n) => new Option(`${n} (${lenCount[n]})`, String(n))));
+  if (lenChosen && !lens.includes(Number(lenChosen))) lenSelect.append(new Option(`${lenChosen} (0)`, lenChosen));
+  lenSelect.value = lenChosen;
   const n = (status) => mine.filter((c) => c.status === status).length;
   $('stats').textContent = `${n('open')} לבחירה · ${n('added')} נוספו · ${n('rejected')} נדחו`;
 }
 
+const answerLength = (c) => gridForm(c.answer).length;
+
 function filtered() {
   const source = $('source').value;
+  const len = Number($('len').value) || 0;
   const category = $('category').value;
   const min = Number($('min-fame').value);
   const q = $('q').value.trim();
   const view = $('view').value;
   const out = all.filter((c) => c.status === view && (!source || c.source === source) && (!category || c.category === category)
-    && c.fame >= min && (!q || c.word.includes(q) || c.description.includes(q) || c.definition.includes(q)
+    && (!len || answerLength(c) === len) && c.fame >= min && (!q || c.word.includes(q) || c.description.includes(q) || c.definition.includes(q)
       || gridForm(c.word).includes(gridForm(q)) || gridForm(c.answer).includes(gridForm(q)) || c.pairs.some((p) => p.clue.includes(q))));
   // The last Wikipedia run's items first (the rest stays best known first)
   return view === 'open' ? [...out.filter(isNew), ...out.filter((c) => !isNew(c))] : out;
@@ -488,13 +504,30 @@ function setup() {
   new ResizeObserver(fit).observe(document.querySelector('header'));
   new ResizeObserver(fit).observe($('controls'));
   const refilter = () => { setStatus(''); render(); };
-  $('category').addEventListener('change', refilter);
+  $('category').addEventListener('change', () => { fillCategories(); refilter(); });
+  $('len').addEventListener('change', refilter);
+  $('clear').addEventListener('click', () => {
+    $('q').value = '';
+    $('len').value = '';
+    $('source').value = '';
+    $('category').value = '';
+    $('min-fame').value = '0';
+    $('min-fame-value').textContent = '0';
+    fillCategories();
+    refilter();
+    $('q').focus();
+  });
+  $('legend-btn').addEventListener('click', () => {
+    const open = $('legend').hidden;
+    $('legend').hidden = !open;
+    $('legend-btn').setAttribute('aria-expanded', String(open));
+  });
   $('source').addEventListener('change', () => { fillCategories(); refilter(); });
   $('view').addEventListener('change', () => { fillCategories(); refilter(); });
   $('q').addEventListener('input', refilter);
   $('min-fame').addEventListener('input', () => { $('min-fame-value').textContent = $('min-fame').value; refilter(); });
   // A menu or the slider keeps the focus after a change; give the keys back to the list
-  for (const id of ['source', 'category', 'view', 'min-fame']) $(id).addEventListener('change', () => $(id).blur());
+  for (const id of ['len', 'source', 'category', 'view', 'min-fame']) $(id).addEventListener('change', () => $(id).blur());
   $('more').addEventListener('click', () => { shown += PAGE; render(true); });
   window.addEventListener('pagehide', saveState);
   // The summary: keep the selection when the button is pressed; close on a click elsewhere

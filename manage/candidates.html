@@ -22,7 +22,12 @@
     label { display: flex; align-items: center; gap: 6px; color: var(--muted); }
     input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--text); }
     input:focus, select:focus { outline: 2px solid #bfd3fb; border-color: var(--blue); }
-    input[type=range] { padding: 0; width: 160px; }
+    .panel h2 { font-size: 15px; margin: 0; width: 100%; color: var(--muted); font-weight: 600; }
+    #filters label.grow { flex: 1 1 280px; } #filters label.grow input { flex: 1; min-width: 0; }
+    .filter-row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; width: 100%; }
+    #legend-btn { margin-inline-start: auto; }
+    #legend[hidden] { display: none; }
+    input[type=range] { padding: 0; width: 120px; }
     #min-fame-value { min-width: 2.5em; color: var(--text); }
     .hint { width: 100%; color: var(--muted); font-size: 13px; }
     kbd { font-family: inherit; font-size: 12px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: #fff; }
@@ -78,22 +83,28 @@
   </header>
   <main>
     <div id="controls">
-      <div class="panel">
-        <label>מקור <select id="source" title="ויקינתונים: ההגדרה היא תיאור הפריט; ויקיפדיה: Claude הציע את ההגדרה, והגדרת הערך מתחתיה">
-          <option value="">הכול</option><option value="wikidata">ויקינתונים</option><option value="wikipedia">ויקיפדיה (Claude)</option>
-        </select></label>
-        <label>קטגוריה <select id="category"></select></label>
-        <label>מוכרות לפחות <input id="min-fame" type="range" min="0" max="10" step="0.5" value="0"> <span id="min-fame-value">0</span></label>
-        <label>חיפוש <input id="q" type="search" placeholder="במילה או בהגדרה"></label>
-        <label>הצג <select id="view">
-          <option value="open">לבחירה</option>
-          <option value="added">שנוספו</option>
-          <option value="rejected">שנדחו</option>
-        </select></label>
-        <span class="hint">
+      <div class="panel" id="filters">
+        <h2>חיפוש</h2>
+        <label class="grow">חיפוש <input id="q" type="search" placeholder="בתשובה, בהגדרה או בהגדרת הערך" title="מסנן את הרשימה בזמן ההקלדה"></label>
+        <button type="button" id="clear" title="ניקוי החיפוש והסינון: הרשימה כולה">✖ ניקוי</button>
+        <div class="filter-row">
+          <label>אורך <select id="len" title="מספר האותיות בתשובה (כמו בתשבץ)"></select></label>
+          <label>מקור <select id="source" title="ויקינתונים: ההגדרה היא תיאור הפריט; ויקיפדיה: Claude הציע את ההגדרה, והגדרת הערך מתחתיה">
+            <option value="">הכול</option><option value="wikidata">ויקינתונים</option><option value="wikipedia">ויקיפדיה (Claude)</option>
+          </select></label>
+          <label>קטגוריה <select id="category"></select></label>
+          <label>הצג <select id="view">
+            <option value="open">לבחירה</option>
+            <option value="added">שנוספו</option>
+            <option value="rejected">שנדחו</option>
+          </select></label>
+          <label>מוכרות לפחות <input id="min-fame" type="range" min="0" max="10" step="0.5" value="0"> <span id="min-fame-value">0</span></label>
+          <button type="button" id="legend-btn" aria-expanded="false" aria-controls="legend" title="מקרא המקשים">❔</button>
+        </div>
+        <div id="legend" class="hint" hidden>
           <kbd>↑</kbd> <kbd>↓</kbd> מעבר · <kbd>Enter</kbd> או <kbd>+</kbd> הוספה לאוסף · <kbd>Delete</kbd> או <kbd>-</kbd> דחייה ·
           <kbd>N</kbd> עריכת התשובה (נחל שורק ← שורק) · <kbd>W</kbd> או 🔗 תקציר הערך (סמנו מילים ← להגדרה) · <kbd>E</kbd> עריכת ההגדרה (<kbd>Enter</kbd> מוסיף, <kbd>Esc</kbd> חוזר) · המוכרות: בכמה שפות יש לערך ויקיפדיה, ועד כמה המילה נפוצה בעברית
-        </span>
+        </div>
       </div>
       <div id="status" role="status" aria-live="polite"></div>
     </div>
@@ -113,6 +124,6 @@
       </div>
     </div>
   </main>
-  <script src="candidates.js?v=e855084f"></script>
+  <script src="candidates.js?v=05ac5970"></script>
 </body>
 </html>
